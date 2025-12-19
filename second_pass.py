@@ -1,7 +1,7 @@
 """
 Second pass processing - loads detections from JSON and runs filtering on cropped areas at full resolution
 """
-
+import av
 import cv2
 import json
 import numpy as np
@@ -17,18 +17,47 @@ all_detections = data['detections']
 print(f"Loaded {len(all_detections)} frames with detections from {video_path}")
 
 # Open video
-cap = cv2.VideoCapture(video_path)
-if not cap.isOpened():
-    print("ERROR: Could not open video")
-    exit()
-
+container = av.open(video_path)
 # Get video properties
-total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-fps = cap.get(cv2.CAP_PROP_FPS)
-width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+stream = container.streams.video[0]
+
+# Equivalent to cv2.CAP_PROP_FRAME_WIDTH / HEIGHT
+width = stream.width
+height = stream.height
+
+fps = float(stream.average_rate)
+
+# Equivalent to cv2.CAP_PROP_FRAME_COUNT
+# Note: This is an estimate based on container metadata
+total_frames = stream.frames
+container.close()
 print(f"Video: {width}x{height} @ {fps}fps, {total_frames} total frames")
 
+
+def get_opencv_frame(video_path, target_idx):
+    container = av.open(video_path)
+    stream = container.streams.video[0]
+
+    # Fast seek using the timestamp logic
+    fps = stream.average_rate
+    target_timestamp = int(target_idx / fps / stream.time_base)
+    container.seek(target_timestamp, stream=stream, backward=True, any_frame=False)
+
+    for decoded_frame in container.decode(video=0):
+        current_idx = int(decoded_frame.pts * stream.time_base * fps)
+        if current_idx < target_idx:
+            continue
+
+        if current_idx == target_idx:
+            # --- THE CRITICAL STEP ---
+            # Convert PyAV decoded_frame directly to a BGR NumPy array for OpenCV
+            cv2_image = decoded_frame.to_ndarray(format='bgr24')
+
+            container.close()
+            return cv2_image
+
+    container.close()
+    return None
 # Create tuning window
 cv2.namedWindow('Tuning')
 def nothing(x): pass
@@ -51,12 +80,8 @@ for frame_idx, frame_data in enumerate(all_detections):
     detections = frame_data['detections']
 
     # Seek to the frame
-    cap.set(cv2.CAP_PROP_POS_FRAMES, frame_number)
-    ret, frame = cap.read()
+    frame = get_opencv_frame(video_path, frame_number)
 
-    if not ret:
-        print(f"ERROR: Could not read frame {frame_number}")
-        continue
 
     frame_refined_detections = []
 
@@ -223,7 +248,7 @@ with open(output_path, 'w') as f:
     }, f, indent=2)
 print(f"Refined detections saved to {output_path}")
 
-cap.release()
+
 cv2.destroyAllWindows()
 print("Second pass complete!")
 
