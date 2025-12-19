@@ -1,0 +1,2 @@
+*.pt filter=lfs diff=lfs merge=lfs -text
+scripts/yolo_model/**/*.zip filter=lfs diff=lfs merge=lfs -text
