@@ -3,24 +3,20 @@
 # Press Shift+F10 to execute it or replace it with your code.
 # Press Double Shift to search everywhere for classes, files, tool windows, actions, and settings.
 
-import cv2
 import json
+
+import av
+import cv2
 import numpy as np
 
 from detection_utils import (
     process_frame, draw_detections, get_params_from_trackbars,
-    create_trackbars, show_all_visualizations
+    create_trackbars, show_all_visualizations,
+    process_frame_second_pass, draw_detections_second_pass
 )
 from video_utils import (
-    batch_extract_frames, batch_extract_frames_chunked,
-    get_single_frame, get_video_info
+    batch_extract_frames
 )
-from line_utils import (
-    get_line_angle, get_line_midpoint, get_line_length,
-    merge_similar_lines, group_lines_by_angle,
-    check_quadrilateral_pattern
-)
-
 
 # ============== RUN MODE ==============
 # Options: 'first', 'second', 'both'
@@ -49,7 +45,12 @@ def run_first_pass():
     target_frame = (2.2 * 60 + 46) * fps
     cap.set(cv2.CAP_PROP_POS_FRAMES, target_frame)
 
+    # Frame skip for faster processing (process every Nth frame)
+    frame_skip = 5
+    frames_processed = 0
+
     print("=== FIRST PASS ===")
+    print(f"Processing every {frame_skip}th frame for speed")
     print("Controls: 'q' = quit, 'p' = pause")
 
     while cap.isOpened():
@@ -59,6 +60,12 @@ def run_first_pass():
             break
 
         frame_number = int(cap.get(cv2.CAP_PROP_POS_FRAMES))
+
+        # Skip frames for faster processing
+        if frame_number % frame_skip != 0:
+            continue
+
+        frames_processed += 1
 
         # Resize for performance
         frame_small = cv2.resize(frame, (1280, 720))
@@ -91,8 +98,43 @@ def run_first_pass():
 
         # Draw and show
         display = draw_detections(frame_small, result)
-        cv2.putText(display, f"Frame: {frame_number} | Detections: {len(result['detections'])}",
-                   (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+        cv2.putText(display, f"Frame: {frame_number} | Processed: {frames_processed} | Detections: {len(result['detections'])}",
+                   (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+
+        # Draw detection details on the frame
+        for det_idx, det in enumerate(result['detections']):
+            x, y, w, h = det['x'], det['y'], det['w'], det['h']
+            area = det['area']
+            vertices = det['vertices']
+            circularity = det.get('circularity', 0)
+            extent = det.get('extent', 0)
+            solidity = det.get('solidity', 0)
+
+            # Calculate aspect ratio
+            aspect_ratio = float(w) / h if h > 0 else 0
+
+            # Draw info box near detection
+            info_x = x + w + 5
+            info_y = y
+
+            # Background for text
+            cv2.rectangle(display, (info_x, info_y), (info_x + 150, info_y + 105), (0, 0, 0), -1)
+            cv2.rectangle(display, (info_x, info_y), (info_x + 150, info_y + 105), (0, 255, 0), 1)
+
+            # Detection info text
+            cv2.putText(display, f"#{det_idx+1} V:{vertices}", (info_x + 5, info_y + 15),
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 255, 0), 1)
+            cv2.putText(display, f"Area: {area}", (info_x + 5, info_y + 30),
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1)
+            cv2.putText(display, f"Size: {w}x{h}", (info_x + 5, info_y + 45),
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1)
+            cv2.putText(display, f"AR: {aspect_ratio:.2f}", (info_x + 5, info_y + 60),
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1)
+            cv2.putText(display, f"Extent: {extent:.2f}", (info_x + 5, info_y + 75),
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1)
+            cv2.putText(display, f"Solidity: {solidity:.2f}", (info_x + 5, info_y + 90),
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1)
+
         cv2.imshow('Detection Feed', display)
 
         # Show all visualizations
@@ -179,9 +221,9 @@ def run_second_pass(first_pass_detections=None):
     create_trackbars('Tuning')
     def nothing(x): pass
     cv2.createTrackbar('Padding', 'Tuning', 50, 200, nothing)
-    cv2.createTrackbar('HoughThresh', 'Tuning', 30, 200, nothing)
     cv2.createTrackbar('MinLineLen', 'Tuning', 20, 200, nothing)
-    cv2.createTrackbar('MaxLineGap', 'Tuning', 10, 50, nothing)
+    cv2.createTrackbar('MergeGap', 'Tuning', 15, 100, nothing)  # Distance threshold for merging similar lines
+    # Note: HoughThresh and MaxLineGap removed - using LSD instead of HoughLinesP
 
     refined_detections = []
 
@@ -240,95 +282,222 @@ def run_second_pass(first_pass_detections=None):
             total_rois_processed += 1
             x, y, w, h = det['x'], det['y'], det['w'], det['h']
 
-            # Extract ROI with padding
+            # Extract ROI with padding, expanded 15% towards top-right
+            # Expand right by 15% of width
+            extra_right = int(w * 0.15)
+            # Expand up by 15% of height
+            extra_top = int(h * 0.15)
+
             x1 = max(0, x - padding)
-            y1 = max(0, y - padding)
-            x2 = min(width, x + w + padding)
+            y1 = max(0, y - padding - extra_top)  # Expand upward
+            x2 = min(width, x + w + padding + extra_right)  # Expand to the right
             y2 = min(height, y + h + padding)
 
             roi = frame[y1:y2, x1:x2].copy()
             if roi.size == 0:
                 continue
 
-            # Process ROI
+            # Process ROI with lenient second pass function (no extent filtering)
             params = get_params_from_trackbars('Tuning')
-            result = process_frame(roi, params)
+            result = process_frame_second_pass(roi, params)
 
             if not result['detections']:
                 continue
-            # Perform line analysis early for filtering
-            hough_thresh = cv2.getTrackbarPos('HoughThresh', 'Tuning')
-            min_line_len = cv2.getTrackbarPos('MinLineLen', 'Tuning')
-            max_line_gap = cv2.getTrackbarPos('MaxLineGap', 'Tuning')
 
-            lines = cv2.HoughLinesP(result['binary'],
-                                    rho=1,
-                                    theta=np.pi/180,
-                                    threshold=max(1, hough_thresh),
-                                    minLineLength=max(1, min_line_len),
-                                    maxLineGap=max(1, max_line_gap))
+            # === SHI-TOMASI CORNER DETECTION FOR X-PATTERN ===
+            gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY) if len(roi.shape) == 3 else roi
 
-            merged_lines = merge_similar_lines(lines, angle_thresh=10, dist_thresh=15)
-            line_groups = group_lines_by_angle(merged_lines, angle_thresh=15)
-            is_quad, parallel_groups, intersections, corner_quality, group_angle_diff, valid_intersection_count, x_pattern_lines = check_quadrilateral_pattern(merged_lines, angle_thresh=20, proximity_thresh=50)
+            # Detect exactly 5 corners (4 corners + 1 center intersection)
+            corners = cv2.goodFeaturesToTrack(gray_roi, maxCorners=5, qualityLevel=0.1, minDistance=10)
 
-            # Check for 4-vertex detections AND valid quadrilateral pattern
+            # Initialize detection results
+            shi_tomasi_result = {
+                'corners': corners,
+                'has_5_corners': False,
+                'tl': None, 'tr': None, 'bl': None, 'br': None, 'mid': None,
+                'sides_parallel': False,
+                'diagonals_intersect_at_mid': False,
+                'is_valid_x_pattern': False,
+                'parallel_diff_tb': None,  # top-bottom parallel difference
+                'parallel_diff_lr': None,  # left-right parallel difference
+                'diag_intersection': None,
+                'diag_to_mid_dist': None
+            }
+
+            if corners is not None and len(corners) == 5:
+                pts = corners.reshape(-1, 2)
+
+                # Identify corners by position
+                sums = pts[:, 0] + pts[:, 1]
+                diffs = pts[:, 0] - pts[:, 1]
+
+                tl_idx = int(np.argmin(sums))   # top-left: smallest x+y
+                br_idx = int(np.argmax(sums))   # bottom-right: largest x+y
+                tr_idx = int(np.argmax(diffs))  # top-right: largest x-y
+                bl_idx = int(np.argmin(diffs))  # bottom-left: smallest x-y
+
+                # Middle point is the remaining one
+                all_indices = {0, 1, 2, 3, 4}
+                corner_indices = {tl_idx, br_idx, tr_idx, bl_idx}
+                remaining = all_indices - corner_indices
+
+                # Only proceed if all 4 corner indices are unique (leaving exactly 1 for mid)
+                if len(remaining) == 1:
+                    mid_idx = remaining.pop()
+
+                    shi_tomasi_result['has_5_corners'] = True
+
+                    tl = pts[tl_idx]
+                    tr = pts[tr_idx]
+                    bl = pts[bl_idx]
+                    br = pts[br_idx]
+                    mid = pts[mid_idx]
+
+                    shi_tomasi_result['tl'] = tl
+                    shi_tomasi_result['tr'] = tr
+                    shi_tomasi_result['bl'] = bl
+                    shi_tomasi_result['br'] = br
+                    shi_tomasi_result['mid'] = mid
+
+                    # Check if opposite sides are parallel
+                    # For a proper parallelogram/rectangle, opposite sides must be parallel
+
+                    # Top edge (tl -> tr) vs Bottom edge (bl -> br)
+                    top_angle = np.degrees(np.arctan2(tr[1] - tl[1], tr[0] - tl[0]))
+                    bottom_angle = np.degrees(np.arctan2(br[1] - bl[1], br[0] - bl[0]))
+                    parallel_diff_tb = abs(top_angle - bottom_angle)
+                    if parallel_diff_tb > 90:
+                        parallel_diff_tb = 180 - parallel_diff_tb
+                    shi_tomasi_result['parallel_diff_tb'] = parallel_diff_tb
+
+                    # Left edge (tl -> bl) vs Right edge (tr -> br)
+                    left_angle = np.degrees(np.arctan2(bl[1] - tl[1], bl[0] - tl[0]))
+                    right_angle = np.degrees(np.arctan2(br[1] - tr[1], br[0] - tr[0]))
+                    parallel_diff_lr = abs(left_angle - right_angle)
+                    if parallel_diff_lr > 90:
+                        parallel_diff_lr = 180 - parallel_diff_lr
+                    shi_tomasi_result['parallel_diff_lr'] = parallel_diff_lr
+
+                    # Both pairs of opposite sides must be parallel (< 20 degrees difference)
+                    parallel_thresh = 5
+                    shi_tomasi_result['sides_parallel'] = (
+                        parallel_diff_tb < parallel_thresh and
+                        parallel_diff_lr < parallel_thresh
+                    )
+
+                    # Check if diagonals (tl-br and tr-bl) intersect near the mid point
+                    # Line 1: tl to br
+                    # Line 2: tr to bl
+                    def line_intersection(p1, p2, p3, p4):
+                        """Find intersection of line p1-p2 and line p3-p4"""
+                        x1, y1 = p1
+                        x2, y2 = p2
+                        x3, y3 = p3
+                        x4, y4 = p4
+
+                        denom = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4)
+                        if abs(denom) < 1e-10:
+                            return None
+
+                        t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / denom
+
+                        ix = x1 + t * (x2 - x1)
+                        iy = y1 + t * (y2 - y1)
+                        return (ix, iy)
+
+                    diag_intersection = line_intersection(tl, br, tr, bl)
+                    shi_tomasi_result['diag_intersection'] = diag_intersection
+
+                    if diag_intersection is not None:
+                        # Calculate distance from intersection to detected mid point
+                        diag_to_mid_dist = np.sqrt((diag_intersection[0] - mid[0])**2 + (diag_intersection[1] - mid[1])**2)
+                        shi_tomasi_result['diag_to_mid_dist'] = diag_to_mid_dist
+
+                        # Intersection should be close to mid point (within 15 pixels)
+                        mid_thresh = 15
+                        shi_tomasi_result['diagonals_intersect_at_mid'] = diag_to_mid_dist < mid_thresh
+
+                    # Valid X pattern if sides are parallel AND diagonals intersect at mid
+                    shi_tomasi_result['is_valid_x_pattern'] = (
+                        shi_tomasi_result['sides_parallel'] and
+                        shi_tomasi_result['diagonals_intersect_at_mid']
+                    )
+
+            # Check for 4-vertex detections AND valid X pattern from corners
             has_4vertex = any(rd['vertices'] == 4 for rd in result['detections'])
-            has_valid_lines = is_quad  # Removed corner_quality threshold - just need the pattern
-            has_valid_lines = has_valid_lines and corner_quality >= 0.3
-            # Collect refined detections
-            for rd in result['detections']:
-                vertices = rd['vertices']
-                if vertices != 4:
-                    continue
+            has_valid_pattern = shi_tomasi_result['is_valid_x_pattern']
 
-                aspect_ratio = float(rd['w']) / rd['h'] if rd['h'] > 0 else 0
-                extent = float(rd['area']) / (rd['w'] * rd['h']) if (rd['w'] * rd['h']) > 0 else 0
+            # Determine rejection reason
+            rejection_reason = None
+            if not result['detections']:
+                rejection_reason = "No contours detected"
+            elif not has_4vertex:
+                rejection_reason = f"No 4-vertex shapes (best: {max([rd['vertices'] for rd in result['detections']])}V)"
+            elif not shi_tomasi_result['has_5_corners']:
+                rejection_reason = f"Need 5 corners, found {len(corners) if corners is not None else 0}"
+            elif not shi_tomasi_result['sides_parallel']:
+                rejection_reason = f"Sides not parallel (TB:{shi_tomasi_result['parallel_diff_tb']:.1f}° LR:{shi_tomasi_result['parallel_diff_lr']:.1f}°)"
+            elif not shi_tomasi_result['diagonals_intersect_at_mid']:
+                rejection_reason = f"Diagonals don't meet at mid (dist:{shi_tomasi_result['diag_to_mid_dist']:.1f}px)"
 
-                full_det = {
-                    "x": x1 + rd['x'],
-                    "y": y1 + rd['y'],
-                    "w": rd['w'],
-                    "h": rd['h'],
-                    "area": rd['area'],
-                    "vertices": vertices,
-                    "circularity": rd['circularity'],
-                    "aspect_ratio": round(aspect_ratio, 3),
-                    "extent": round(extent, 3)
-                }
-                frame_refined_detections.append(full_det)
+            # Store ALL ROIs for visualization (passed or rejected)
+            roi_data_list.append({
+                'index': i,
+                'roi': roi,
+                'result': result,
+                'det': det,
+                'x1': x1, 'y1': y1, 'x2': x2, 'y2': y2,
+                # Shi-Tomasi corner detection results
+                'shi_tomasi': shi_tomasi_result,
+                'has_valid_pattern': has_valid_pattern,
+                'has_4vertex': has_4vertex,
+                'passed': has_4vertex and has_valid_pattern,
+                'rejection_reason': rejection_reason
+            })
 
-            # Store ROI data for later display (only if passes line check)
-            if has_4vertex and has_valid_lines:
+            # Only count as passed if it meets criteria
+            if has_4vertex and has_valid_pattern:
                 frame_rois_passed += 1
                 total_rois_passed += 1
-                roi_data_list.append({
-                    'index': i,
-                    'roi': roi,
-                    'result': result,
-                    'det': det,
-                    'x1': x1, 'y1': y1, 'x2': x2, 'y2': y2,
-                    # Pre-computed line analysis
-                    'lines': lines,
-                    'merged_lines': merged_lines,
-                    'line_groups': line_groups,
-                    'is_quad': is_quad,
-                    'parallel_groups': parallel_groups,
-                    'intersections': intersections,
-                    'corner_quality': corner_quality,
-                    'group_angle_diff': group_angle_diff,
-                    'valid_intersection_count': valid_intersection_count,
-                    'x_pattern_lines': x_pattern_lines,
-                    'has_valid_lines': has_valid_lines
-                })
 
-        # Skip frames with no ROIs that pass the line check
+            # Collect refined detections - ONLY if both 4-vertex AND valid pattern
+            if has_4vertex and has_valid_pattern:
+                for rd in result['detections']:
+                    vertices = rd['vertices']
+                    if vertices != 4:
+                        continue
+
+                    aspect_ratio = float(rd['w']) / rd['h'] if rd['h'] > 0 else 0
+                    extent = rd.get('extent', float(rd['area']) / (rd['w'] * rd['h']) if (rd['w'] * rd['h']) > 0 else 0)
+                    solidity = rd.get('solidity', 0)
+
+                    full_det = {
+                        "x": x1 + rd['x'],
+                        "y": y1 + rd['y'],
+                        "w": rd['w'],
+                        "h": rd['h'],
+                        "area": rd['area'],
+                        "vertices": vertices,
+                        "circularity": rd['circularity'],
+                        "aspect_ratio": round(aspect_ratio, 3),
+                        "extent": round(extent, 3),
+                        "solidity": round(solidity, 3)
+                    }
+                    frame_refined_detections.append(full_det)
+
+        # Skip frames with no ROIs at all
         if not roi_data_list:
             continue
 
-        # Found valid detections
-        frames_with_valid_detections += 1
-        print(f"\n  >> Found {len(roi_data_list)} valid ROI(s)! (Total valid frames: {frames_with_valid_detections})")
+        # Count passed ROIs for this frame
+        passed_rois = [r for r in roi_data_list if r['passed']]
+
+        # Only count as valid frame if at least one ROI passed
+        if passed_rois:
+            frames_with_valid_detections += 1
+            print(f"\n  >> Found {len(passed_rois)} valid ROI(s) out of {len(roi_data_list)}! (Total valid frames: {frames_with_valid_detections})")
+        else:
+            print(f"\n  >> {len(roi_data_list)} ROI(s) - ALL REJECTED")
 
         # Store refined detections
         refined_detections.append({
@@ -346,86 +515,94 @@ def run_second_pass(first_pass_detections=None):
                 x1, y1, x2, y2 = roi_data['x1'], roi_data['y1'], roi_data['x2'], roi_data['y2']
                 x, y, w, h = det['x'], det['y'], det['w'], det['h']
 
-                # Use pre-computed line analysis
-                lines = roi_data['lines']
-                merged_lines = roi_data['merged_lines']
-                line_groups = roi_data['line_groups']
-                is_quad = roi_data['is_quad']
-                parallel_groups = roi_data['parallel_groups']
-                intersections = roi_data['intersections']
-                corner_quality = roi_data['corner_quality']
-                group_angle_diff = roi_data['group_angle_diff']
-                valid_intersection_count = roi_data['valid_intersection_count']
-                x_pattern_lines = roi_data['x_pattern_lines']
+                # Get Shi-Tomasi results
+                shi_tomasi = roi_data.get('shi_tomasi', {})
 
-                # Create set of lines that are part of X pattern for quick lookup
-                x_pattern_line_set = set()
-                for l1, l2 in x_pattern_lines:
-                    x_pattern_line_set.add(tuple(l1))
-                    x_pattern_line_set.add(tuple(l2))
+                # Draw ROI visualizations with color-coded candidates
+                roi_display = draw_detections_second_pass(roi, result, show_rejected=True)
 
-                # Draw ROI visualizations
-                roi_display = draw_detections(roi, result, show_rejected=True)
+                # Create Shi-Tomasi corner visualization
+                corner_display = roi.copy()
 
-                # Create Hough Lines overlay with merged lines
-                hough_display = roi.copy()
-                num_raw_lines = len(lines) if lines is not None else 0
-                num_merged_lines = len(merged_lines)
+                if shi_tomasi.get('has_5_corners'):
+                    tl = shi_tomasi['tl']
+                    tr = shi_tomasi['tr']
+                    bl = shi_tomasi['bl']
+                    br = shi_tomasi['br']
+                    mid = shi_tomasi['mid']
 
-                # Draw merged lines with color-coded groups and numbered labels
-                colors = [(0, 255, 0), (255, 0, 0), (0, 0, 255), (255, 255, 0), (255, 0, 255), (0, 255, 255)]
-                line_info_list = []  # Store line info for the panel
-                line_number = 1
+                    # Draw the 4 corner points
+                    cv2.circle(corner_display, (int(tl[0]), int(tl[1])), 6, (0, 0, 255), -1)  # Red - TL
+                    cv2.putText(corner_display, "TL", (int(tl[0])+8, int(tl[1])), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 0, 255), 1)
 
-                for group_idx, group in enumerate(line_groups):
-                    color = colors[group_idx % len(colors)]
-                    for line in group:
-                        x1_l, y1_l, x2_l, y2_l = line
+                    cv2.circle(corner_display, (int(tr[0]), int(tr[1])), 6, (0, 255, 0), -1)  # Green - TR
+                    cv2.putText(corner_display, "TR", (int(tr[0])+8, int(tr[1])), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 255, 0), 1)
 
-                        # Check if this line is part of X pattern
-                        is_x_line = tuple(line) in x_pattern_line_set
+                    cv2.circle(corner_display, (int(bl[0]), int(bl[1])), 6, (255, 0, 0), -1)  # Blue - BL
+                    cv2.putText(corner_display, "BL", (int(bl[0])+8, int(bl[1])), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 0, 0), 1)
 
-                        # Calculate line properties
-                        length = get_line_length(line)
-                        angle = get_line_angle(line)
-                        midpoint = get_line_midpoint(line)
+                    cv2.circle(corner_display, (int(br[0]), int(br[1])), 6, (255, 0, 255), -1)  # Magenta - BR
+                    cv2.putText(corner_display, "BR", (int(br[0])+8, int(br[1])), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 0, 255), 1)
 
-                        # Draw line - highlight X pattern lines
-                        if is_x_line:
-                            # Draw thick cyan outline for X pattern lines
-                            cv2.line(hough_display, (x1_l, y1_l), (x2_l, y2_l), (255, 255, 0), 6)  # Thick cyan outline
-                        cv2.line(hough_display, (x1_l, y1_l), (x2_l, y2_l), color, 2)
+                    cv2.circle(corner_display, (int(mid[0]), int(mid[1])), 6, (0, 255, 255), -1)  # Yellow - MID
+                    cv2.putText(corner_display, "MID", (int(mid[0])+8, int(mid[1])), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 255, 255), 1)
 
-                        # Draw endpoints - larger for X pattern lines
-                        endpoint_size = 6 if is_x_line else 3
-                        endpoint_color = (0, 255, 255) if is_x_line else (255, 255, 255)
-                        cv2.circle(hough_display, (x1_l, y1_l), endpoint_size, endpoint_color, -1)
-                        cv2.circle(hough_display, (x2_l, y2_l), endpoint_size, endpoint_color, -1)
+                    # Draw edges - color based on parallel check
+                    sides_parallel = shi_tomasi.get('sides_parallel', False)
+                    edge_color = (0, 255, 0) if sides_parallel else (0, 0, 255)
 
-                        # Draw numbered label at midpoint
-                        label_pos = (int(midpoint[0]), int(midpoint[1]))
-                        bg_color = (0, 255, 255) if is_x_line else (0, 0, 0)  # Yellow background for X pattern
-                        cv2.circle(hough_display, label_pos, 12 if is_x_line else 10, bg_color, -1)
-                        cv2.circle(hough_display, label_pos, 12 if is_x_line else 10, color, 2)
-                        cv2.putText(hough_display, str(line_number), (label_pos[0]-5, label_pos[1]+4),
-                                   cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 0, 0) if is_x_line else (255, 255, 255), 1)
+                    # Top edge (TL -> TR)
+                    cv2.line(corner_display, (int(tl[0]), int(tl[1])), (int(tr[0]), int(tr[1])), edge_color, 2)
+                    # Bottom edge (BL -> BR)
+                    cv2.line(corner_display, (int(bl[0]), int(bl[1])), (int(br[0]), int(br[1])), edge_color, 2)
+                    # Left edge (TL -> BL)
+                    cv2.line(corner_display, (int(tl[0]), int(tl[1])), (int(bl[0]), int(bl[1])), edge_color, 2)
+                    # Right edge (TR -> BR)
+                    cv2.line(corner_display, (int(tr[0]), int(tr[1])), (int(br[0]), int(br[1])), edge_color, 2)
 
-                        # Store info for panel
-                        line_info_list.append({
-                            'num': line_number,
-                            'length': length,
-                            'angle': angle,
-                            'group': group_idx + 1,
-                            'color': color,
-                            'start': (x1_l, y1_l),
-                            'end': (x2_l, y2_l),
-                            'is_x_pattern': is_x_line
-                        })
-                        line_number += 1
+                    # Draw diagonals
+                    diag_intersect = shi_tomasi.get('diagonals_intersect_at_mid', False)
+                    diag_color = (0, 255, 0) if diag_intersect else (0, 165, 255)
 
-                # Draw intersections if quadrilateral pattern found
-                for pt in intersections:
-                    cv2.circle(hough_display, (int(pt[0]), int(pt[1])), 5, (0, 255, 255), -1)
+                    # Diagonal TL -> BR
+                    cv2.line(corner_display, (int(tl[0]), int(tl[1])), (int(br[0]), int(br[1])), diag_color, 1)
+                    # Diagonal TR -> BL
+                    cv2.line(corner_display, (int(tr[0]), int(tr[1])), (int(bl[0]), int(bl[1])), diag_color, 1)
+
+                    # Draw computed intersection point if available
+                    diag_inter = shi_tomasi.get('diag_intersection')
+                    if diag_inter:
+                        cv2.circle(corner_display, (int(diag_inter[0]), int(diag_inter[1])), 4, (255, 255, 255), -1)
+
+                    # Add text info
+                    y_text = 15
+                    parallel_diff_tb = shi_tomasi.get('parallel_diff_tb', 0)
+                    parallel_diff_lr = shi_tomasi.get('parallel_diff_lr', 0)
+                    diag_to_mid = shi_tomasi.get('diag_to_mid_dist', 0)
+
+                    cv2.putText(corner_display, f"TB parallel: {parallel_diff_tb:.1f}deg", (5, y_text),
+                               cv2.FONT_HERSHEY_SIMPLEX, 0.35, (0, 255, 0) if parallel_diff_tb < 20 else (0, 0, 255), 1)
+                    y_text += 15
+                    cv2.putText(corner_display, f"LR parallel: {parallel_diff_lr:.1f}deg", (5, y_text),
+                               cv2.FONT_HERSHEY_SIMPLEX, 0.35, (0, 255, 0) if parallel_diff_lr < 20 else (0, 0, 255), 1)
+                    y_text += 15
+                    cv2.putText(corner_display, f"Diag->Mid: {diag_to_mid:.1f}px", (5, y_text),
+                               cv2.FONT_HERSHEY_SIMPLEX, 0.35, (0, 255, 0) if diag_to_mid < 15 else (0, 165, 255), 1)
+                    y_text += 15
+
+                    is_valid = shi_tomasi.get('is_valid_x_pattern', False)
+                    cv2.putText(corner_display, f"Valid: {'YES' if is_valid else 'NO'}", (5, y_text),
+                               cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 255, 0) if is_valid else (0, 0, 255), 1)
+                else:
+                    corners = shi_tomasi.get('corners')
+                    num_corners = len(corners) if corners is not None else 0
+                    cv2.putText(corner_display, f"Corners: {num_corners}/5", (5, 15),
+                               cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 0, 255), 1)
+                    # Draw whatever corners were found
+                    if corners is not None:
+                        for corner in corners:
+                            cx, cy = corner.ravel()
+                            cv2.circle(corner_display, (int(cx), int(cy)), 4, (0, 0, 255), -1)
 
                 # Draw accepted 4-vertex detection in bright green
                 for rd in result['detections']:
@@ -436,13 +613,16 @@ def run_second_pass(first_pass_detections=None):
                 scale = 4
                 roi_scaled = cv2.resize(roi_display, None, fx=scale, fy=scale,
                                        interpolation=cv2.INTER_NEAREST)
-                hough_scaled = cv2.resize(hough_display, None, fx=scale, fy=scale,
-                                         interpolation=cv2.INTER_NEAREST)
+                corner_scaled = cv2.resize(corner_display, None, fx=scale, fy=scale,
+                                          interpolation=cv2.INTER_NEAREST)
 
-                # Create metrics side panel (taller to fit line info)
+                # Create metrics side panel
                 panel_width = 300
-                panel_height = max(roi_scaled.shape[0], 500 + len(line_info_list) * 60)
-                metrics_panel = np.zeros((panel_height, panel_width, 3), dtype=np.uint8)
+                shi_tomasi = roi_data.get('shi_tomasi', {})
+                candidate_height = len(result['detections']) * 200
+                total_content_height = 400 + candidate_height
+
+                metrics_panel = np.zeros((total_content_height, panel_width, 3), dtype=np.uint8)
                 metrics_panel[:] = (40, 40, 40)
 
                 line_height = 22
@@ -451,93 +631,81 @@ def run_second_pass(first_pass_detections=None):
                            cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
                 y_pos += line_height + 5
 
-                # Line analysis info
-                cv2.putText(metrics_panel, f"Raw Lines: {num_raw_lines}", (10, y_pos),
-                           cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 1)
-                y_pos += line_height
-                cv2.putText(metrics_panel, f"Merged Lines: {num_merged_lines}", (10, y_pos),
-                           cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 1)
-                y_pos += line_height
-                cv2.putText(metrics_panel, f"Parallel Groups: {len(line_groups)}", (10, y_pos),
-                           cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 1)
+                # Shi-Tomasi corner info
+                corners = shi_tomasi.get('corners')
+                num_corners = len(corners) if corners is not None else 0
+                corner_color = (0, 255, 0) if num_corners == 5 else (0, 0, 255)
+                cv2.putText(metrics_panel, f"Corners Found: {num_corners}/5", (10, y_pos),
+                           cv2.FONT_HERSHEY_SIMPLEX, 0.5, corner_color, 1)
                 y_pos += line_height
 
-                # Show group sizes
-                group_sizes = [len(g) for g in line_groups]
-                cv2.putText(metrics_panel, f"Group sizes: {group_sizes}", (10, y_pos),
-                           cv2.FONT_HERSHEY_SIMPLEX, 0.4, (200, 200, 200), 1)
-                y_pos += line_height
+                if shi_tomasi.get('has_5_corners'):
+                    # Parallel check results - opposite sides must be parallel
+                    parallel_diff_tb = shi_tomasi.get('parallel_diff_tb', 0)
+                    parallel_diff_lr = shi_tomasi.get('parallel_diff_lr', 0)
 
-                # Quadrilateral pattern check
-                quad_color = (0, 255, 0) if is_quad else (0, 0, 255)
-                cv2.putText(metrics_panel, f"Quad Pattern: {'YES' if is_quad else 'NO'}", (10, y_pos),
-                           cv2.FONT_HERSHEY_SIMPLEX, 0.5, quad_color, 1)
-                y_pos += line_height
+                    tb_color = (0, 255, 0) if parallel_diff_tb < 20 else (0, 0, 255)
+                    cv2.putText(metrics_panel, f"Top || Bottom: {parallel_diff_tb:.1f}deg", (10, y_pos),
+                               cv2.FONT_HERSHEY_SIMPLEX, 0.5, tb_color, 1)
+                    y_pos += line_height
 
-                # Group angle difference
-                angle_color = (0, 255, 0) if 60 <= group_angle_diff <= 120 else (0, 0, 255)
-                cv2.putText(metrics_panel, f"Group Angle Diff: {group_angle_diff:.1f}deg", (10, y_pos),
-                           cv2.FONT_HERSHEY_SIMPLEX, 0.5, angle_color, 1)
-                y_pos += line_height
+                    lr_color = (0, 255, 0) if parallel_diff_lr < 20 else (0, 0, 255)
+                    cv2.putText(metrics_panel, f"Left || Right: {parallel_diff_lr:.1f}deg", (10, y_pos),
+                               cv2.FONT_HERSHEY_SIMPLEX, 0.5, lr_color, 1)
+                    y_pos += line_height
 
-                cv2.putText(metrics_panel, f"Intersections: {len(intersections)}", (10, y_pos),
-                           cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 1)
-                y_pos += line_height
+                    sides_parallel = shi_tomasi.get('sides_parallel', False)
+                    sp_color = (0, 255, 0) if sides_parallel else (0, 0, 255)
+                    cv2.putText(metrics_panel, f"All Opposite Sides ||: {'YES' if sides_parallel else 'NO'}", (10, y_pos),
+                               cv2.FONT_HERSHEY_SIMPLEX, 0.5, sp_color, 1)
+                    y_pos += line_height + 5
 
-                # Valid X patterns (parallel opposite endpoints)
-                valid_int_color = (0, 255, 0) if valid_intersection_count >= 1 else (0, 0, 255)
-                cv2.putText(metrics_panel, f"X Pattern Count: {valid_intersection_count}", (10, y_pos),
-                           cv2.FONT_HERSHEY_SIMPLEX, 0.5, valid_int_color, 1)
-                y_pos += line_height
+                    # Diagonal intersection check
+                    diag_to_mid = shi_tomasi.get('diag_to_mid_dist')
+                    if diag_to_mid is not None:
+                        diag_color = (0, 255, 0) if diag_to_mid < 15 else (0, 165, 255)
+                        cv2.putText(metrics_panel, f"Diag->Mid Dist: {diag_to_mid:.1f}px", (10, y_pos),
+                                   cv2.FONT_HERSHEY_SIMPLEX, 0.5, diag_color, 1)
+                        y_pos += line_height
 
-                quality_color = (0, 255, 0) if corner_quality > 50 else (0, 165, 255) if corner_quality > 25 else (0, 0, 255)
-                cv2.putText(metrics_panel, f"Corner Quality: {corner_quality:.1f}%", (10, y_pos),
-                           cv2.FONT_HERSHEY_SIMPLEX, 0.5, quality_color, 1)
-                y_pos += line_height + 10
+                    diag_at_mid = shi_tomasi.get('diagonals_intersect_at_mid', False)
+                    dam_color = (0, 255, 0) if diag_at_mid else (0, 0, 255)
+                    cv2.putText(metrics_panel, f"Diags Meet at Mid: {'YES' if diag_at_mid else 'NO'}", (10, y_pos),
+                               cv2.FONT_HERSHEY_SIMPLEX, 0.5, dam_color, 1)
+                    y_pos += line_height + 5
 
-                # === LINE DETAILS SECTION ===
-                cv2.putText(metrics_panel, "=== Line Details ===", (10, y_pos),
-                           cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
-                y_pos += line_height + 5
-
-                for line_info in line_info_list:
-                    # Draw colored indicator
-                    indicator_color = (0, 255, 255) if line_info.get('is_x_pattern') else line_info['color']
-                    cv2.circle(metrics_panel, (20, y_pos - 5), 8, indicator_color, -1)
-                    cv2.putText(metrics_panel, str(line_info['num']), (16, y_pos - 1),
-                               cv2.FONT_HERSHEY_SIMPLEX, 0.35, (0, 0, 0) if line_info.get('is_x_pattern') else (255, 255, 255), 1)
-
-                    # Line number, group, and X pattern indicator
-                    x_marker = " [X]" if line_info.get('is_x_pattern') else ""
-                    cv2.putText(metrics_panel, f"Line {line_info['num']} (Grp {line_info['group']}){x_marker}", (35, y_pos),
-                               cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 255, 255) if line_info.get('is_x_pattern') else (255, 255, 255), 1)
-                    y_pos += line_height - 4
-
-                    # Length and angle
-                    cv2.putText(metrics_panel, f"  Len: {line_info['length']:.1f}px  Ang: {line_info['angle']:.1f}deg", (35, y_pos),
-                               cv2.FONT_HERSHEY_SIMPLEX, 0.4, (180, 180, 180), 1)
-                    y_pos += line_height - 4
-
-                    # Start and end points
-                    cv2.putText(metrics_panel, f"  ({line_info['start'][0]},{line_info['start'][1]})->({line_info['end'][0]},{line_info['end'][1]})", (35, y_pos),
-                               cv2.FONT_HERSHEY_SIMPLEX, 0.35, (150, 150, 150), 1)
-                    y_pos += line_height + 2
+                    # Final result
+                    is_valid = shi_tomasi.get('is_valid_x_pattern', False)
+                    result_color = (0, 255, 0) if is_valid else (0, 0, 255)
+                    cv2.putText(metrics_panel, f"Valid X-Pattern: {'YES' if is_valid else 'NO'}", (10, y_pos),
+                               cv2.FONT_HERSHEY_SIMPLEX, 0.6, result_color, 2)
+                    y_pos += line_height + 10
 
                 y_pos += 10
 
                 # === DETECTION DETAILS SECTION ===
-                cv2.putText(metrics_panel, "=== Detection Details ===", (10, y_pos),
+                cv2.putText(metrics_panel, "=== All Candidates ===", (10, y_pos),
                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
                 y_pos += line_height + 5
 
                 for det_idx, rd in enumerate(result['detections']):
-                    if rd['vertices'] != 4:
-                        continue
                     ar = float(rd['w']) / rd['h'] if rd['h'] > 0 else 0
-                    ext = float(rd['area']) / (rd['w'] * rd['h']) if (rd['w'] * rd['h']) > 0 else 0
+                    ext = rd.get('extent', 0)
+                    sol = rd.get('solidity', 0)
 
-                    cv2.putText(metrics_panel, f"Detection {det_idx+1}:", (10, y_pos),
-                               cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
+                    # Color code by vertex count
+                    if rd['vertices'] == 4:
+                        det_color = (0, 255, 0)  # Green
+                        status = "[PASS]"
+                    elif rd['vertices'] == 3:
+                        det_color = (0, 255, 255)  # Yellow
+                        status = "[3V]"
+                    else:
+                        det_color = (128, 128, 128)  # Gray
+                        status = f"[{rd['vertices']}V]"
+
+                    cv2.putText(metrics_panel, f"Candidate {det_idx+1} {status}:", (10, y_pos),
+                               cv2.FONT_HERSHEY_SIMPLEX, 0.5, det_color, 1)
                     y_pos += line_height
                     cv2.putText(metrics_panel, f"  Vertices: {rd['vertices']}", (10, y_pos),
                                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
@@ -551,32 +719,80 @@ def run_second_pass(first_pass_detections=None):
                     cv2.putText(metrics_panel, f"  Aspect Ratio: {ar:.3f}", (10, y_pos),
                                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
                     y_pos += line_height
+                    cv2.putText(metrics_panel, f"  Extent: {ext:.3f}", (10, y_pos),
+                               cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+                    y_pos += line_height
+                    cv2.putText(metrics_panel, f"  Solidity: {sol:.3f}", (10, y_pos),
+                               cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+                    y_pos += line_height
                     cv2.putText(metrics_panel, f"  Circularity: {rd['circularity']:.3f}", (10, y_pos),
                                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
                     y_pos += line_height
-                    cv2.putText(metrics_panel, f"  Extent: {ext:.3f}", (10, y_pos),
-                               cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+
+                    # Show parallel edges info
+                    parallel_color = (0, 255, 0) if rd.get('has_parallel', False) else (0, 0, 255)
+                    cv2.putText(metrics_panel, f"  Has Parallel: {rd.get('has_parallel', 'N/A')}", (10, y_pos),
+                               cv2.FONT_HERSHEY_SIMPLEX, 0.5, parallel_color, 1)
                     y_pos += line_height + 10
 
-                # Ensure same height for combining
-                if roi_scaled.shape[0] < panel_height:
-                    pad = np.zeros((panel_height - roi_scaled.shape[0], roi_scaled.shape[1], 3), dtype=np.uint8)
-                    roi_scaled = np.vstack([roi_scaled, pad])
-                if hough_scaled.shape[0] < panel_height:
-                    pad = np.zeros((panel_height - hough_scaled.shape[0], hough_scaled.shape[1], 3), dtype=np.uint8)
-                    hough_scaled = np.vstack([hough_scaled, pad])
+                # Set visible height (what fits on screen)
+                visible_height = max(roi_scaled.shape[0], 700)  # At least 700px or match ROI height
+                actual_content_height = y_pos + 20  # Actual height used
 
-                combined = np.hstack([roi_scaled, metrics_panel])
+                # Crop metrics panel to actual content height
+                metrics_panel = metrics_panel[:actual_content_height, :]
+
+                # Store scroll data for this ROI
+                roi_data['metrics_panel'] = metrics_panel
+                roi_data['visible_height'] = visible_height
+                roi_data['actual_content_height'] = actual_content_height
+                roi_data['scroll_max'] = max(0, actual_content_height - visible_height)
+                roi_data['scroll_pos'] = 0
+                roi_data['roi_scaled'] = roi_scaled.copy()
+                roi_data['corner_scaled'] = corner_scaled.copy()
+                roi_data['panel_width'] = panel_width
+
+                # Initial display
+                scroll_pos = 0
+                scroll_max = roi_data['scroll_max']
+
+                # Get visible portion of metrics panel
+                metrics_visible = metrics_panel[scroll_pos:scroll_pos + visible_height, :]
+
+                # Pad if needed
+                if metrics_visible.shape[0] < visible_height:
+                    pad = np.zeros((visible_height - metrics_visible.shape[0], panel_width, 3), dtype=np.uint8)
+                    metrics_visible = np.vstack([metrics_visible, pad])
+
+                # Ensure same height for combining
+                panel_height = visible_height
+                roi_scaled_display = roi_scaled.copy()
+                if roi_scaled_display.shape[0] < panel_height:
+                    pad = np.zeros((panel_height - roi_scaled_display.shape[0], roi_scaled_display.shape[1], 3), dtype=np.uint8)
+                    roi_scaled_display = np.vstack([roi_scaled_display, pad])
+                elif roi_scaled_display.shape[0] > panel_height:
+                    roi_scaled_display = roi_scaled_display[:panel_height, :]
+
+                combined = np.hstack([roi_scaled_display, metrics_visible])
+
+                # Add scroll indicator if content is scrollable
+                if scroll_max > 0:
+                    indicator_text = f"[Scroll: {scroll_pos}/{scroll_max}] Use W/X keys to scroll"
+                    cv2.putText(combined, indicator_text, (roi_scaled_display.shape[1] + 10, panel_height - 10),
+                               cv2.FONT_HERSHEY_SIMPLEX, 0.4, (100, 100, 255), 1)
 
                 cv2.namedWindow(f'ROI {i+1}', cv2.WINDOW_NORMAL)
                 cv2.imshow(f'ROI {i+1}', combined)
-                cv2.namedWindow(f'ROI {i+1} Hough Lines', cv2.WINDOW_NORMAL)
-                cv2.imshow(f'ROI {i+1} Hough Lines', hough_scaled)
+
+                # Show Shi-Tomasi corner visualization
+                cv2.namedWindow(f'ROI {i+1} Corners', cv2.WINDOW_NORMAL)
+                cv2.imshow(f'ROI {i+1} Corners', corner_scaled)
 
                 binary_scaled = cv2.resize(result['binary'], None, fx=scale, fy=scale,
                                           interpolation=cv2.INTER_NEAREST)
                 cv2.namedWindow(f'ROI {i+1} Binary', cv2.WINDOW_NORMAL)
                 cv2.imshow(f'ROI {i+1} Binary', binary_scaled)
+
 
                 # Draw on main frame
                 cv2.rectangle(frame, (x, y), (x + w, y + h), (255, 255, 0), 2)
@@ -599,28 +815,96 @@ def run_second_pass(first_pass_detections=None):
         cv2.namedWindow('Full Frame', cv2.WINDOW_NORMAL)
         cv2.imshow('Full Frame', frame)
 
-        key = cv2.waitKey(0) & 0xFF
+        # Helper function to update scrollable ROI windows
+        def update_roi_display(roi_data):
+            i = roi_data['index']
+            metrics_panel = roi_data.get('metrics_panel')
+            if metrics_panel is None:
+                return
+
+            visible_height = roi_data['visible_height']
+            scroll_pos = roi_data['scroll_pos']
+            scroll_max = roi_data['scroll_max']
+            panel_width = roi_data['panel_width']
+            roi_scaled = roi_data['roi_scaled']
+
+            # Get visible portion of metrics panel
+            metrics_visible = metrics_panel[scroll_pos:scroll_pos + visible_height, :]
+
+            # Pad if needed
+            if metrics_visible.shape[0] < visible_height:
+                pad = np.zeros((visible_height - metrics_visible.shape[0], panel_width, 3), dtype=np.uint8)
+                metrics_visible = np.vstack([metrics_visible, pad])
+
+            # Ensure same height for combining
+            panel_height = visible_height
+            roi_scaled_display = roi_scaled.copy()
+            if roi_scaled_display.shape[0] < panel_height:
+                pad = np.zeros((panel_height - roi_scaled_display.shape[0], roi_scaled_display.shape[1], 3), dtype=np.uint8)
+                roi_scaled_display = np.vstack([roi_scaled_display, pad])
+            elif roi_scaled_display.shape[0] > panel_height:
+                roi_scaled_display = roi_scaled_display[:panel_height, :]
+
+            combined = np.hstack([roi_scaled_display, metrics_visible])
+
+            # Add scroll indicator if content is scrollable
+            if scroll_max > 0:
+                indicator_text = f"[Scroll: {scroll_pos}/{scroll_max}] Use W/X keys to scroll"
+                cv2.putText(combined, indicator_text, (roi_scaled_display.shape[1] + 10, panel_height - 10),
+                           cv2.FONT_HERSHEY_SIMPLEX, 0.4, (100, 100, 255), 1)
+
+            cv2.imshow(f'ROI {i+1}', combined)
+
+        # Wait for key with scroll support
+        while True:
+            key = cv2.waitKey(50) & 0xFF
+
+            # Scroll controls (W = up, X = down to avoid conflict with S=save)
+            scroll_step = 50
+            needs_update = False
+
+            if key == ord('w') or key == ord('W'):  # Scroll up
+                for roi_data in roi_data_list:
+                    if roi_data.get('scroll_max', 0) > 0:
+                        roi_data['scroll_pos'] = max(0, roi_data['scroll_pos'] - scroll_step)
+                        needs_update = True
+            elif key == ord('x') or key == ord('X'):  # Scroll down
+                for roi_data in roi_data_list:
+                    if roi_data.get('scroll_max', 0) > 0:
+                        roi_data['scroll_pos'] = min(roi_data['scroll_max'], roi_data['scroll_pos'] + scroll_step)
+                        needs_update = True
+
+            if needs_update:
+                for roi_data in roi_data_list:
+                    update_roi_display(roi_data)
+                continue
+
+            # Exit loop on action keys
+            if key == ord('q'):
+                break
+            elif key == ord('s'):
+                with open(refined_path, 'w') as f:
+                    json.dump({
+                        "video_path": video_path,
+                        "total_frames_with_detections": len(refined_detections),
+                        "detections": refined_detections
+                    }, f, indent=2)
+                print(f"Saved refined detections to {refined_path}")
+            elif key == ord('v'):
+                show_viz = not show_viz
+                print(f"Visualizations: {'ON' if show_viz else 'OFF'}")
+            elif key != 255:  # Any other key (except no key) - move to next frame
+                break
 
         if key == ord('q'):
             break
-        elif key == ord('s'):
-            with open(refined_path, 'w') as f:
-                json.dump({
-                    "video_path": video_path,
-                    "total_frames_with_detections": len(refined_detections),
-                    "detections": refined_detections
-                }, f, indent=2)
-            print(f"Saved refined detections to {refined_path}")
-        elif key == ord('v'):
-            show_viz = not show_viz
-            print(f"Visualizations: {'ON' if show_viz else 'OFF'}")
 
         # Close only the ROI windows that were actually created
         for roi_data in roi_data_list:
             i = roi_data['index']
             cv2.destroyWindow(f'ROI {i+1}')
             cv2.destroyWindow(f'ROI {i+1} Binary')
-            cv2.destroyWindow(f'ROI {i+1} Hough Lines')
+            cv2.destroyWindow(f'ROI {i+1} Corners')
 
     # Save final refined detections
     with open(refined_path, 'w') as f:

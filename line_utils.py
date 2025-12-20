@@ -76,14 +76,41 @@ def point_to_line_distance(point, line):
     return np.sqrt((x0 - proj_x)**2 + (y0 - proj_y)**2)
 
 
+def endpoint_distance(line1, line2):
+    """
+    Calculate the minimum distance between any endpoints of two lines.
+
+    Args:
+        line1, line2: Tuples (x1, y1, x2, y2)
+
+    Returns:
+        float: Minimum distance between any pair of endpoints
+    """
+    p1_l1 = (line1[0], line1[1])
+    p2_l1 = (line1[2], line1[3])
+    p1_l2 = (line2[0], line2[1])
+    p2_l2 = (line2[2], line2[3])
+
+    # Calculate all 4 endpoint-to-endpoint distances
+    d1 = np.sqrt((p1_l1[0] - p1_l2[0])**2 + (p1_l1[1] - p1_l2[1])**2)  # start1 to start2
+    d2 = np.sqrt((p1_l1[0] - p2_l2[0])**2 + (p1_l1[1] - p2_l2[1])**2)  # start1 to end2
+    d3 = np.sqrt((p2_l1[0] - p1_l2[0])**2 + (p2_l1[1] - p1_l2[1])**2)  # end1 to start2
+    d4 = np.sqrt((p2_l1[0] - p2_l2[0])**2 + (p2_l1[1] - p2_l2[1])**2)  # end1 to end2
+
+    return min(d1, d2, d3, d4)
+
+
 def lines_are_similar(line1, line2, angle_thresh=10, dist_thresh=15):
     """
     Check if two lines are similar (same angle and close proximity).
+    Lines are considered similar if they have similar angles AND either:
+    - Their midpoints are close, OR
+    - Any of their endpoints are close (for merging collinear segments)
 
     Args:
         line1, line2: Tuples (x1, y1, x2, y2)
         angle_thresh: Maximum angle difference in degrees
-        dist_thresh: Maximum midpoint distance in pixels
+        dist_thresh: Maximum distance in pixels for merging
 
     Returns:
         bool: True if lines are similar
@@ -98,11 +125,20 @@ def lines_are_similar(line1, line2, angle_thresh=10, dist_thresh=15):
     if angle_diff > angle_thresh:
         return False
 
+    # Check midpoint distance
     mid1 = get_line_midpoint(line1)
     mid2 = get_line_midpoint(line2)
-    dist_sq = (mid1[0] - mid2[0])**2 + (mid1[1] - mid2[1])**2
+    mid_dist_sq = (mid1[0] - mid2[0])**2 + (mid1[1] - mid2[1])**2
 
-    return dist_sq < dist_thresh * dist_thresh
+    if mid_dist_sq < dist_thresh * dist_thresh:
+        return True
+
+    # Check endpoint proximity (for collinear segments with a gap)
+    min_endpoint_dist = endpoint_distance(line1, line2)
+    if min_endpoint_dist < dist_thresh:
+        return True
+
+    return False
 
 
 def merge_lines(lines_group):
@@ -139,11 +175,14 @@ def merge_lines(lines_group):
 def merge_similar_lines(lines, angle_thresh=10, dist_thresh=15):
     """
     Merge all similar lines into groups - optimized.
+    Lines are merged if they have similar angles AND either:
+    - Their midpoints are close, OR
+    - Any of their endpoints are close (for collinear segments)
 
     Args:
         lines: List of HoughLinesP output (Nx1x4 array)
         angle_thresh: Maximum angle difference for grouping
-        dist_thresh: Maximum midpoint distance for grouping
+        dist_thresh: Maximum distance for grouping (midpoint or endpoint)
 
     Returns:
         list: List of merged line tuples
@@ -177,8 +216,16 @@ def merge_similar_lines(lines, angle_thresh=10, dist_thresh=15):
             if angle_diff > angle_thresh:
                 continue
 
-            dist_sq = (midpoints[i][0] - midpoints[j][0])**2 + (midpoints[i][1] - midpoints[j][1])**2
-            if dist_sq < dist_thresh * dist_thresh:
+            # Check midpoint distance
+            mid_dist_sq = (midpoints[i][0] - midpoints[j][0])**2 + (midpoints[i][1] - midpoints[j][1])**2
+            if mid_dist_sq < dist_thresh * dist_thresh:
+                group.append(line_list[j])
+                used[j] = True
+                continue
+
+            # Check endpoint proximity (for collinear segments with a gap)
+            min_endpoint_dist = endpoint_distance(line_list[i], line_list[j])
+            if min_endpoint_dist < dist_thresh:
                 group.append(line_list[j])
                 used[j] = True
 
@@ -271,24 +318,47 @@ def check_quadrilateral_pattern(lines, angle_thresh=20, proximity_thresh=50):
 
     Returns:
         tuple: (is_valid, parallel_groups, intersections, corner_quality,
-                angle_diff, x_pattern_count, x_pattern_lines)
+                angle_diff, x_pattern_count, x_pattern_lines, debug_info)
     """
+    debug_info = {
+        'x_pattern_checks': [],  # List of dicts with side line data for visualization
+        'group_info': []
+    }
+
     if len(lines) < 2:
-        return False, [], [], 0, 0, 0, []
+        return False, [], [], 0, 0, 0, [], debug_info
 
     groups = group_lines_by_angle(lines, angle_thresh)
 
-    if len(groups) < 2:
-        return False, groups, [], 0, 0, 0, []
+    if len(groups) != 3:
+        return False, groups, [], 0, 0, 0, [], debug_info
 
     groups.sort(key=len, reverse=True)
+
+    for group in groups:
+        debug_info['group_info'].append({
+            'size': len(group),
+            'lines': group
+        })
+
     group1 = groups[0][:2] if len(groups[0]) >= 2 else groups[0]
     group2 = groups[1][:2] if len(groups[1]) >= 2 else groups[1]
-
+    group3 = groups[2][:2] if len(groups[2]) >= 2 else groups[2]
     angle1 = np.mean([get_line_angle(l) for l in group1])
     angle2 = np.mean([get_line_angle(l) for l in group2])
+    angle3 = np.mean([get_line_angle(l) for l in group3])
+    angles = [angle1, angle2, angle3]
+    groups = [group1, group2, group3]
+    target_pair = None
+    largest_diff = 0
+    for i in range(len(groups)):
+        for j in range(i + 1, len(groups)):
+            diff = abs(angles[i] - angles[j])
+            if diff >= largest_diff:
+                largest_diff = diff
+                target_pair = (i, j)
 
-    angle_diff = abs(angle1 - angle2)
+    angle_diff = abs(angles[target_pair[0]] - angles[target_pair[1]])
     if angle_diff > 90:
         angle_diff = 180 - angle_diff
 
@@ -298,8 +368,8 @@ def check_quadrilateral_pattern(lines, angle_thresh=20, proximity_thresh=50):
     valid_intersections = []
     x_pattern_lines = []
 
-    for l1 in group1:
-        for l2 in group2:
+    for l1 in groups[target_pair[0]]:
+        for l2 in groups[target_pair[1]]:
             pt = lines_intersect(l1, l2)
             if pt:
                 a1 = get_line_angle(l1)
@@ -309,6 +379,18 @@ def check_quadrilateral_pattern(lines, angle_thresh=20, proximity_thresh=50):
                     line_angle_diff = 180 - line_angle_diff
 
                 intersections.append(pt)
+
+                # Store basic intersection info for debug
+                intersection_debug = {
+                    'intersection': pt,
+                    'line1': l1,
+                    'line2': l2,
+                    'line_angle_diff': line_angle_diff,
+                    'passed_angle_check': 60 <= line_angle_diff <= 120,
+                    'passed_midpoint_check': False,
+                    'midpoint_details': None,
+                    'parallel_check_done': False
+                }
 
                 if 60 <= line_angle_diff <= 120:
                     mid1 = get_line_midpoint(l1)
@@ -324,7 +406,22 @@ def check_quadrilateral_pattern(lines, angle_thresh=20, proximity_thresh=50):
 
                     is_at_midpoint = dist_to_mid1 < mid_thresh1 and dist_to_mid2 < mid_thresh2
 
+                    # Store midpoint check details
+                    intersection_debug['midpoint_details'] = {
+                        'mid1': mid1,
+                        'mid2': mid2,
+                        'len1': len1,
+                        'len2': len2,
+                        'dist_to_mid1': dist_to_mid1,
+                        'dist_to_mid2': dist_to_mid2,
+                        'mid_thresh1': mid_thresh1,
+                        'mid_thresh2': mid_thresh2,
+                        'is_at_midpoint': is_at_midpoint
+                    }
+                    intersection_debug['passed_midpoint_check'] = is_at_midpoint
+
                     if not is_at_midpoint:
+                        debug_info['x_pattern_checks'].append(intersection_debug)
                         continue
 
                     # Check X pattern - opposite endpoints should form parallel lines
@@ -354,6 +451,29 @@ def check_quadrilateral_pattern(lines, angle_thresh=20, proximity_thresh=50):
                     parallel_thresh = 30
                     is_parallel_12 = diff_12 < parallel_thresh
                     is_parallel_34 = diff_34 < parallel_thresh
+
+                    # Update debug with parallel check info
+                    intersection_debug['parallel_check_done'] = True
+                    intersection_debug['p1_l1'] = p1_l1
+                    intersection_debug['p2_l1'] = p2_l1
+                    intersection_debug['p1_l2'] = p1_l2
+                    intersection_debug['p2_l2'] = p2_l2
+                    intersection_debug['side1'] = side1
+                    intersection_debug['side2'] = side2
+                    intersection_debug['side3'] = side3
+                    intersection_debug['side4'] = side4
+                    intersection_debug['angle_side1'] = angle_side1
+                    intersection_debug['angle_side2'] = angle_side2
+                    intersection_debug['angle_side3'] = angle_side3
+                    intersection_debug['angle_side4'] = angle_side4
+                    intersection_debug['diff_12'] = diff_12
+                    intersection_debug['diff_34'] = diff_34
+                    intersection_debug['is_parallel_12'] = is_parallel_12
+                    intersection_debug['is_parallel_34'] = is_parallel_34
+                    intersection_debug['is_x_pattern'] = is_parallel_12 or is_parallel_34
+
+                    # Store debug visualization data
+                    debug_info['x_pattern_checks'].append(intersection_debug)
 
                     parallelism_score = 100 - min(diff_12, diff_34)
 
@@ -387,5 +507,5 @@ def check_quadrilateral_pattern(lines, angle_thresh=20, proximity_thresh=50):
     x_pattern_count = len(x_pattern_lines)
     is_valid = is_good_angle and x_pattern_count >= 1
 
-    return is_valid, [group1, group2], intersections, corner_quality, angle_diff, x_pattern_count, x_pattern_lines
+    return is_valid, [group1, group2], intersections, corner_quality, angle_diff, x_pattern_count, x_pattern_lines, debug_info
 
