@@ -23,16 +23,46 @@ from video_utils import (
 RUN_MODE = 'both'
 # ======================================
 
+# ============== PREVIEW MODE ==============
+# Set to False to skip all preview windows and debug displays for faster processing
+PREVIEW_MODE = True
+# ==========================================
+
 # Setup Video Source
 video_path = r"C:\Users\koala\Downloads\100GOPRO\100GOPRO\GX010007.MP4"
 detections_path = r"C:\Users\koala\PycharmProjects\PythonProject\detections.json"
 refined_path = r"C:\Users\koala\PycharmProjects\PythonProject\refined_detections.json"
+telemetry_path = r"C:\Users\koala\PycharmProjects\PythonProject\c1a3188d-6d47-46c9-a32d-03b61d8feac9_telemetry.json"
+
+
+def load_valid_gps_frames():
+    """Load telemetry and return a set of frame numbers that have GPS data.
+    Only these exact frame numbers should be processed for detection."""
+    with open(telemetry_path, 'r') as f:
+        telemetry = json.load(f)['computed_telemetry']
+
+    # Build set of exact frame numbers from telemetry (these are the GPS frames)
+    valid_frames = set()
+    for entry in telemetry:
+        lat = entry.get('latitude')
+        lon = entry.get('longitude')
+        heading = entry.get('heading')
+        if lat and lon and lat != 0 and lon != 0:
+            valid_frames.add(entry['frame_number'])
+
+    return valid_frames
 
 
 def run_first_pass():
-    """First pass - scan video at lower resolution to find candidate detections"""
+    """First pass - scan video at lower resolution to find candidate detections.
+    Only processes frames that have GPS data in the telemetry."""
     cap = cv2.VideoCapture(video_path)
     all_detections = []
+
+    # Load valid GPS frames - ONLY these exact frames will be processed
+    valid_gps_frames = load_valid_gps_frames()
+    gps_frames_sorted = sorted(valid_gps_frames)
+    print(f"Loaded {len(gps_frames_sorted)} GPS frames from telemetry")
 
     # Create tuning window
     create_trackbars('Tuning')
@@ -41,42 +71,59 @@ def run_first_pass():
     fps = cap.get(cv2.CAP_PROP_FPS)
     if fps == 0: fps = 30
 
-    # Calculate the target frame
-    target_frame = (2.2 * 60 + 46) * fps
-    cap.set(cv2.CAP_PROP_POS_FRAMES, target_frame)
+    # Calculate the target frame (start time)
+    start_frame = int((2.2 * 60 + 46) * fps)
 
-    # Frame skip for faster processing (process every Nth frame)
-    frame_skip = 5
+    # Filter GPS frames to only those after the start time, with skip
+    frame_skip = 3  # Process every Nth GPS frame
+    gps_frames_to_process = [f for f in gps_frames_sorted if f >= start_frame]
+    gps_frames_to_process = gps_frames_to_process[::frame_skip]  # Skip every Nth
+
+    print(f"GPS frames after start time: {len([f for f in gps_frames_sorted if f >= start_frame])}")
+    print(f"GPS frames to process (with skip={frame_skip}): {len(gps_frames_to_process)}")
+
     frames_processed = 0
 
     print("=== FIRST PASS ===")
-    print(f"Processing every {frame_skip}th frame for speed")
+    print(f"Processing ONLY GPS frames (every {frame_skip}th)")
     print("Controls: 'q' = quit, 'p' = pause")
 
-    while cap.isOpened():
+    # Debug: Print original video dimensions once
+    first_frame_debug = True
+
+    for frame_number in gps_frames_to_process:
+        # Seek to the exact GPS frame
+        cap.set(cv2.CAP_PROP_POS_FRAMES, frame_number)
         ret, frame = cap.read()
         if not ret:
-            print("End of video or error.")
-            break
-
-        frame_number = int(cap.get(cv2.CAP_PROP_POS_FRAMES))
-
-        # Skip frames for faster processing
-        if frame_number % frame_skip != 0:
+            print(f"Could not read frame {frame_number}")
             continue
 
         frames_processed += 1
 
-        # Resize for performance
-        frame_small = cv2.resize(frame, (1280, 720))
+        # Resize for performance - PRESERVE ASPECT RATIO
+        orig_h, orig_w = frame.shape[:2]
+        target_w, target_h = 1280, 720
+
+        scale_factor = min(target_w / orig_w, target_h / orig_h)
+        new_w = int(orig_w * scale_factor)
+        new_h = int(orig_h * scale_factor)
+
+        frame_small = cv2.resize(frame, (new_w, new_h))
+
+        # Debug: Print dimensions once
+        if first_frame_debug:
+            print(f"Original frame: {orig_w}x{orig_h}, Resized to: {new_w}x{new_h}")
+            print(f"Scale factors: X={orig_w/new_w:.4f}, Y={orig_h/new_h:.4f}")
+            first_frame_debug = False
 
         # Get params and process
         params = get_params_from_trackbars('Tuning')
         result = process_frame(frame_small, params)
 
         # Scale detections to original frame size
-        scale_x = frame.shape[1] / frame_small.shape[1]
-        scale_y = frame.shape[0] / frame_small.shape[0]
+        scale_x = orig_w / new_w
+        scale_y = orig_h / new_h
 
         frame_detections = []
         for det in result['detections']:
@@ -96,58 +143,61 @@ def run_first_pass():
                 "detections": frame_detections
             })
 
-        # Draw and show
-        display = draw_detections(frame_small, result)
-        cv2.putText(display, f"Frame: {frame_number} | Processed: {frames_processed} | Detections: {len(result['detections'])}",
-                   (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+        # Only show preview if PREVIEW_MODE is enabled
+        if PREVIEW_MODE:
+            # Draw and show
+            display = draw_detections(frame_small, result)
+            cv2.putText(display, f"GPS Frame: {frame_number} | Processed: {frames_processed} | Detections: {len(result['detections'])}",
+                       (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
 
-        # Draw detection details on the frame
-        for det_idx, det in enumerate(result['detections']):
-            x, y, w, h = det['x'], det['y'], det['w'], det['h']
-            area = det['area']
-            vertices = det['vertices']
-            circularity = det.get('circularity', 0)
-            extent = det.get('extent', 0)
-            solidity = det.get('solidity', 0)
+            # Draw detection details on the frame
+            for det_idx, det in enumerate(result['detections']):
+                x, y, w, h = det['x'], det['y'], det['w'], det['h']
+                area = det['area']
+                vertices = det['vertices']
+                circularity = det.get('circularity', 0)
+                extent = det.get('extent', 0)
+                solidity = det.get('solidity', 0)
 
-            # Calculate aspect ratio
-            aspect_ratio = float(w) / h if h > 0 else 0
+                # Calculate aspect ratio
+                aspect_ratio = float(w) / h if h > 0 else 0
 
-            # Draw info box near detection
-            info_x = x + w + 5
-            info_y = y
+                # Draw info box near detection
+                info_x = x + w + 5
+                info_y = y
 
-            # Background for text
-            cv2.rectangle(display, (info_x, info_y), (info_x + 150, info_y + 105), (0, 0, 0), -1)
-            cv2.rectangle(display, (info_x, info_y), (info_x + 150, info_y + 105), (0, 255, 0), 1)
+                # Background for text
+                cv2.rectangle(display, (info_x, info_y), (info_x + 150, info_y + 105), (0, 0, 0), -1)
+                cv2.rectangle(display, (info_x, info_y), (info_x + 150, info_y + 105), (0, 255, 0), 1)
 
-            # Detection info text
-            cv2.putText(display, f"#{det_idx+1} V:{vertices}", (info_x + 5, info_y + 15),
-                       cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 255, 0), 1)
-            cv2.putText(display, f"Area: {area}", (info_x + 5, info_y + 30),
-                       cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1)
-            cv2.putText(display, f"Size: {w}x{h}", (info_x + 5, info_y + 45),
-                       cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1)
-            cv2.putText(display, f"AR: {aspect_ratio:.2f}", (info_x + 5, info_y + 60),
-                       cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1)
-            cv2.putText(display, f"Extent: {extent:.2f}", (info_x + 5, info_y + 75),
-                       cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1)
-            cv2.putText(display, f"Solidity: {solidity:.2f}", (info_x + 5, info_y + 90),
-                       cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1)
+                # Detection info text
+                cv2.putText(display, f"#{det_idx+1} V:{vertices}", (info_x + 5, info_y + 15),
+                           cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 255, 0), 1)
+                cv2.putText(display, f"Area: {area}", (info_x + 5, info_y + 30),
+                           cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1)
+                cv2.putText(display, f"Size: {w}x{h}", (info_x + 5, info_y + 45),
+                           cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1)
+                cv2.putText(display, f"AR: {aspect_ratio:.2f}", (info_x + 5, info_y + 60),
+                           cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1)
+                cv2.putText(display, f"Extent: {extent:.2f}", (info_x + 5, info_y + 75),
+                           cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1)
+                cv2.putText(display, f"Solidity: {solidity:.2f}", (info_x + 5, info_y + 90),
+                           cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1)
 
-        cv2.imshow('Detection Feed', display)
+            cv2.imshow('Detection Feed', display)
 
-        # Show all visualizations
-        show_all_visualizations(result, frame_small)
+            # Show all visualizations
+            show_all_visualizations(result, frame_small)
 
-        key = cv2.waitKey(30) & 0xFF
-        if key == ord('q'):
-            break
-        elif key == ord('p'):
-            cv2.waitKey(-1)
+            key = cv2.waitKey(30) & 0xFF
+            if key == ord('q'):
+                break
+            elif key == ord('p'):
+                cv2.waitKey(-1)
 
     cap.release()
-    cv2.destroyAllWindows()
+    if PREVIEW_MODE:
+        cv2.destroyAllWindows()
 
     # Save detections
     with open(detections_path, 'w') as f:
@@ -157,6 +207,7 @@ def run_first_pass():
             "detections": all_detections
         }, f, indent=2)
     print(f"First pass complete! Detections saved to {detections_path}")
+    print(f"Total GPS frames processed: {frames_processed}")
     print(f"Total frames with detections: {len(all_detections)}")
 
     return all_detections
@@ -188,7 +239,8 @@ def get_opencv_frame(video_path, target_idx):
     container.close()
     return None
 def run_second_pass(first_pass_detections=None):
-    """Second pass - process detected areas at full resolution"""
+    """Second pass - process detected areas at full resolution.
+    Only processes frames that have GPS data in the telemetry."""
 
     # Load detections from file if not provided
     if first_pass_detections is None:
@@ -198,8 +250,13 @@ def run_second_pass(first_pass_detections=None):
     else:
         all_detections = first_pass_detections
 
+    # Load valid GPS frames - ONLY exact GPS frames are valid
+    valid_gps_frames = load_valid_gps_frames()
+    print(f"Loaded {len(valid_gps_frames)} GPS frames from telemetry")
+
     print(f"\n=== SECOND PASS ===")
-    print(f"Processing {len(all_detections)} frames with detections")
+    print(f"Input: {len(all_detections)} frames with detections")
+    print("Only processing frames that are exact GPS frames")
     print("Controls: any key = next, 'q' = quit, 's' = save, 'v' = toggle viz")
 
     container = av.open(video_path)
@@ -228,12 +285,24 @@ def run_second_pass(first_pass_detections=None):
     refined_detections = []
 
     # === BATCH FRAME EXTRACTION ===
-    # Extract all needed frame numbers (with skip)
+    # Only process detections that are on exact GPS frames
     frames_to_process = []
+    frames_skipped_no_gps = 0
+    frame_skip = 3  # Process every Nth detection
+
     for frame_idx, frame_data in enumerate(all_detections):
-        if frame_idx % 3 != 0:
-            continue  # Skip every 3rd frame
+        if frame_idx % frame_skip != 0:
+            continue  # Skip for speed
+
+        frame_number = frame_data['frame_number']
+        # ONLY process if this is an exact GPS frame
+        if frame_number not in valid_gps_frames:
+            frames_skipped_no_gps += 1
+            continue
+
         frames_to_process.append((frame_idx, frame_data))
+
+    print(f"Frames to process: {len(frames_to_process)}, skipped (not GPS frame): {frames_skipped_no_gps}")
 
     # Get all frame numbers we need
     frame_numbers = [fd['frame_number'] for _, fd in frames_to_process]
@@ -268,7 +337,12 @@ def run_second_pass(first_pass_detections=None):
             print(f"\nWARNING: Frame {frame_number} not in cache, skipping...")
             continue
 
-
+        # Debug: Print frame dimensions and first detection coordinates once per run
+        if frame_idx == 0 and detections:
+            det0 = detections[0]
+            print(f"\n[DEBUG] Frame dimensions: {frame.shape[1]}x{frame.shape[0]}")
+            print(f"[DEBUG] First detection from JSON: x={det0['x']}, y={det0['y']}, w={det0['w']}, h={det0['h']}")
+            print(f"[DEBUG] Detection center: ({det0['x'] + det0['w']//2}, {det0['y'] + det0['h']//2})")
 
         frame_refined_detections = []
         padding = cv2.getTrackbarPos('Padding', 'Tuning')
@@ -471,6 +545,17 @@ def run_second_pass(first_pass_detections=None):
                     extent = rd.get('extent', float(rd['area']) / (rd['w'] * rd['h']) if (rd['w'] * rd['h']) > 0 else 0)
                     solidity = rd.get('solidity', 0)
 
+                    # Get Shi-Tomasi midpoint in full frame coordinates
+                    shi_mid = shi_tomasi_result.get('mid')
+                    if shi_mid is not None:
+                        # Convert ROI-local midpoint to full frame coordinates
+                        mid_x_full = int(x1 + shi_mid[0])
+                        mid_y_full = int(y1 + shi_mid[1])
+                    else:
+                        # Fallback to center of detection box
+                        mid_x_full = x1 + rd['x'] + rd['w'] // 2
+                        mid_y_full = y1 + rd['y'] + rd['h'] // 2
+
                     full_det = {
                         "x": x1 + rd['x'],
                         "y": y1 + rd['y'],
@@ -481,7 +566,10 @@ def run_second_pass(first_pass_detections=None):
                         "circularity": rd['circularity'],
                         "aspect_ratio": round(aspect_ratio, 3),
                         "extent": round(extent, 3),
-                        "solidity": round(solidity, 3)
+                        "solidity": round(solidity, 3),
+                        # Shi-Tomasi midpoint (X intersection) in full frame coordinates
+                        "center_x": mid_x_full,
+                        "center_y": mid_y_full
                     }
                     frame_refined_detections.append(full_det)
 
@@ -499,11 +587,12 @@ def run_second_pass(first_pass_detections=None):
         else:
             print(f"\n  >> {len(roi_data_list)} ROI(s) - ALL REJECTED")
 
-        # Store refined detections
-        refined_detections.append({
-            "frame_number": frame_number,
-            "detections": frame_refined_detections
-        })
+        # Store refined detections - ONLY if there are actual detections
+        if frame_refined_detections:
+            refined_detections.append({
+                "frame_number": frame_number,
+                "detections": frame_refined_detections
+            })
 
         # SECOND PASS: Now show windows only for valid detections
         if show_viz:
@@ -802,6 +891,11 @@ def run_second_pass(first_pass_detections=None):
         for rd in frame_refined_detections:
             cv2.rectangle(frame, (rd['x'], rd['y']),
                          (rd['x'] + rd['w'], rd['y'] + rd['h']), (0, 255, 0), 2)
+            # Draw Shi-Tomasi center point (the X intersection)
+            if 'center_x' in rd and 'center_y' in rd:
+                cv2.drawMarker(frame, (rd['center_x'], rd['center_y']),
+                              (0, 0, 255), cv2.MARKER_CROSS, 20, 3)
+                cv2.circle(frame, (rd['center_x'], rd['center_y']), 5, (0, 255, 255), -1)
             cv2.putText(frame, f"A:{rd['area']}", (rd['x'], rd['y'] - 5),
                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
 
