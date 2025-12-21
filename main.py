@@ -20,7 +20,7 @@ from video_utils import (
 
 # ============== RUN MODE ==============
 # Options: 'first', 'second', 'both'
-RUN_MODE = 'both'
+RUN_MODE = 'second'
 # ======================================
 
 # ============== PREVIEW MODE ==============
@@ -64,15 +64,16 @@ def run_first_pass():
     gps_frames_sorted = sorted(valid_gps_frames)
     print(f"Loaded {len(gps_frames_sorted)} GPS frames from telemetry")
 
-    # Create tuning window
-    create_trackbars('Tuning')
+    # Create tuning window only if preview mode is enabled
+    if PREVIEW_MODE:
+        create_trackbars('Tuning')
 
     # Get the FPS of your specific video
     fps = cap.get(cv2.CAP_PROP_FPS)
     if fps == 0: fps = 30
 
     # Calculate the target frame (start time)
-    start_frame = int((2.2 * 60 + 46) * fps)
+    start_frame = int((2 * 60 + 30) * fps)
 
     # Filter GPS frames to only those after the start time, with skip
     frame_skip = 3  # Process every Nth GPS frame
@@ -118,7 +119,18 @@ def run_first_pass():
             first_frame_debug = False
 
         # Get params and process
-        params = get_params_from_trackbars('Tuning')
+        if PREVIEW_MODE:
+            params = get_params_from_trackbars('Tuning')
+        else:
+            # Default params when not in preview mode
+            params = {
+                'blur': 5,
+                'thresh': 127,
+                'min_area': 100,
+                'max_area': 5000,
+                'min_vertices': 4,
+                'max_vertices': 8
+            }
         result = process_frame(frame_small, params)
 
         # Scale detections to original frame size
@@ -274,13 +286,14 @@ def run_second_pass(first_pass_detections=None):
     total_frames_in_video = stream.frames
     container.close()
 
-    # Create tuning window with additional controls
-    create_trackbars('Tuning')
-    def nothing(x): pass
-    cv2.createTrackbar('Padding', 'Tuning', 50, 200, nothing)
-    cv2.createTrackbar('MinLineLen', 'Tuning', 20, 200, nothing)
-    cv2.createTrackbar('MergeGap', 'Tuning', 15, 100, nothing)  # Distance threshold for merging similar lines
-    # Note: HoughThresh and MaxLineGap removed - using LSD instead of HoughLinesP
+    # Create tuning window with additional controls only if preview mode is enabled
+    if PREVIEW_MODE:
+        create_trackbars('Tuning')
+        def nothing(x): pass
+        cv2.createTrackbar('Padding', 'Tuning', 50, 200, nothing)
+        cv2.createTrackbar('MinLineLen', 'Tuning', 20, 200, nothing)
+        cv2.createTrackbar('MergeGap', 'Tuning', 15, 100, nothing)  # Distance threshold for merging similar lines
+        # Note: HoughThresh and MaxLineGap removed - using LSD instead of HoughLinesP
 
     refined_detections = []
 
@@ -288,7 +301,7 @@ def run_second_pass(first_pass_detections=None):
     # Only process detections that are on exact GPS frames
     frames_to_process = []
     frames_skipped_no_gps = 0
-    frame_skip = 3  # Process every Nth detection
+    frame_skip = 2  # Process every Nth detection
 
     for frame_idx, frame_data in enumerate(all_detections):
         if frame_idx % frame_skip != 0:
@@ -316,7 +329,7 @@ def run_second_pass(first_pass_detections=None):
     # Update dimensions if we're using scaled frames
     width, height = cached_width, cached_height
 
-    show_viz = True
+    show_viz = PREVIEW_MODE  # Start with PREVIEW_MODE setting
 
     # Progress tracking
     total_frames = len(frames_to_process)
@@ -887,27 +900,28 @@ def run_second_pass(first_pass_detections=None):
                 cv2.rectangle(frame, (x, y), (x + w, y + h), (255, 255, 0), 2)
                 cv2.rectangle(frame, (x1, y1), (x2, y2), (255, 0, 0), 1)
 
-        # Draw refined detections on main frame
-        for rd in frame_refined_detections:
-            cv2.rectangle(frame, (rd['x'], rd['y']),
-                         (rd['x'] + rd['w'], rd['y'] + rd['h']), (0, 255, 0), 2)
-            # Draw Shi-Tomasi center point (the X intersection)
-            if 'center_x' in rd and 'center_y' in rd:
-                cv2.drawMarker(frame, (rd['center_x'], rd['center_y']),
-                              (0, 0, 255), cv2.MARKER_CROSS, 20, 3)
-                cv2.circle(frame, (rd['center_x'], rd['center_y']), 5, (0, 255, 255), -1)
-            cv2.putText(frame, f"A:{rd['area']}", (rd['x'], rd['y'] - 5),
-                       cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
+        # Draw refined detections on main frame (only if show_viz)
+        if show_viz:
+            for rd in frame_refined_detections:
+                cv2.rectangle(frame, (rd['x'], rd['y']),
+                             (rd['x'] + rd['w'], rd['y'] + rd['h']), (0, 255, 0), 2)
+                # Draw Shi-Tomasi center point (the X intersection)
+                if 'center_x' in rd and 'center_y' in rd:
+                    cv2.drawMarker(frame, (rd['center_x'], rd['center_y']),
+                                  (0, 0, 255), cv2.MARKER_CROSS, 20, 3)
+                    cv2.circle(frame, (rd['center_x'], rd['center_y']), 5, (0, 255, 255), -1)
+                cv2.putText(frame, f"A:{rd['area']}", (rd['x'], rd['y'] - 5),
+                           cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
 
 
-        # Add info
-        cv2.putText(frame, f"Frame: {frame_number} ({frame_idx+1}/{len(all_detections)}) | "
-                   f"Original: {len(detections)} | Refined: {len(frame_refined_detections)}",
-                   (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 255, 0), 2)
+            # Add info
+            cv2.putText(frame, f"Frame: {frame_number} ({frame_idx+1}/{len(all_detections)}) | "
+                       f"Original: {len(detections)} | Refined: {len(frame_refined_detections)}",
+                       (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 255, 0), 2)
 
-        # Show full frame at full resolution with resizable window
-        cv2.namedWindow('Full Frame', cv2.WINDOW_NORMAL)
-        cv2.imshow('Full Frame', frame)
+            # Show full frame at full resolution with resizable window
+            cv2.namedWindow('Full Frame', cv2.WINDOW_NORMAL)
+            cv2.imshow('Full Frame', frame)
 
         # Helper function to update scrollable ROI windows
         def update_roi_display(roi_data):
@@ -949,56 +963,57 @@ def run_second_pass(first_pass_detections=None):
 
             cv2.imshow(f'ROI {i+1}', combined)
 
-        # Wait for key with scroll support
-        while True:
-            key = cv2.waitKey(50) & 0xFF
+        # Wait for key with scroll support (only if show_viz is enabled)
+        if show_viz:
+            while True:
+                key = cv2.waitKey(50) & 0xFF
 
-            # Scroll controls (W = up, X = down to avoid conflict with S=save)
-            scroll_step = 50
-            needs_update = False
+                # Scroll controls (W = up, X = down to avoid conflict with S=save)
+                scroll_step = 50
+                needs_update = False
 
-            if key == ord('w') or key == ord('W'):  # Scroll up
-                for roi_data in roi_data_list:
-                    if roi_data.get('scroll_max', 0) > 0:
-                        roi_data['scroll_pos'] = max(0, roi_data['scroll_pos'] - scroll_step)
-                        needs_update = True
-            elif key == ord('x') or key == ord('X'):  # Scroll down
-                for roi_data in roi_data_list:
-                    if roi_data.get('scroll_max', 0) > 0:
-                        roi_data['scroll_pos'] = min(roi_data['scroll_max'], roi_data['scroll_pos'] + scroll_step)
-                        needs_update = True
+                if key == ord('w') or key == ord('W'):  # Scroll up
+                    for roi_data in roi_data_list:
+                        if roi_data.get('scroll_max', 0) > 0:
+                            roi_data['scroll_pos'] = max(0, roi_data['scroll_pos'] - scroll_step)
+                            needs_update = True
+                elif key == ord('x') or key == ord('X'):  # Scroll down
+                    for roi_data in roi_data_list:
+                        if roi_data.get('scroll_max', 0) > 0:
+                            roi_data['scroll_pos'] = min(roi_data['scroll_max'], roi_data['scroll_pos'] + scroll_step)
+                            needs_update = True
 
-            if needs_update:
-                for roi_data in roi_data_list:
-                    update_roi_display(roi_data)
-                continue
+                if needs_update:
+                    for roi_data in roi_data_list:
+                        update_roi_display(roi_data)
+                    continue
 
-            # Exit loop on action keys
+                # Exit loop on action keys
+                if key == ord('q'):
+                    break
+                elif key == ord('s'):
+                    with open(refined_path, 'w') as f:
+                        json.dump({
+                            "video_path": video_path,
+                            "total_frames_with_detections": len(refined_detections),
+                            "detections": refined_detections
+                        }, f, indent=2)
+                    print(f"Saved refined detections to {refined_path}")
+                elif key == ord('v'):
+                    show_viz = not show_viz
+                    print(f"Visualizations: {'ON' if show_viz else 'OFF'}")
+                elif key != 255:  # Any other key (except no key) - move to next frame
+                    break
+
             if key == ord('q'):
                 break
-            elif key == ord('s'):
-                with open(refined_path, 'w') as f:
-                    json.dump({
-                        "video_path": video_path,
-                        "total_frames_with_detections": len(refined_detections),
-                        "detections": refined_detections
-                    }, f, indent=2)
-                print(f"Saved refined detections to {refined_path}")
-            elif key == ord('v'):
-                show_viz = not show_viz
-                print(f"Visualizations: {'ON' if show_viz else 'OFF'}")
-            elif key != 255:  # Any other key (except no key) - move to next frame
-                break
 
-        if key == ord('q'):
-            break
-
-        # Close only the ROI windows that were actually created
-        for roi_data in roi_data_list:
-            i = roi_data['index']
-            cv2.destroyWindow(f'ROI {i+1}')
-            cv2.destroyWindow(f'ROI {i+1} Binary')
-            cv2.destroyWindow(f'ROI {i+1} Corners')
+            # Close only the ROI windows that were actually created
+            for roi_data in roi_data_list:
+                i = roi_data['index']
+                cv2.destroyWindow(f'ROI {i+1}')
+                cv2.destroyWindow(f'ROI {i+1} Binary')
+                cv2.destroyWindow(f'ROI {i+1} Corners')
 
     # Save final refined detections
     with open(refined_path, 'w') as f:

@@ -204,6 +204,39 @@ def test_vector_directions():
 
 # Uncomment to run test:
 # test_vector_directions()
+def calculate_pitch_roll_from_gravity(grav_x, grav_y, grav_z):
+    """
+    Calculate pitch and roll (bank angle) from gravity vector.
+
+    Gravity vector is in body frame where:
+    - grav_z should be ~1.0 when level (gravity pointing down)
+    - grav_x deviation indicates pitch
+    - grav_y deviation indicates roll/bank
+
+    Returns: pitch (degrees), roll/bank (degrees)
+    - Positive pitch = nose up
+    - Positive roll/bank = right wing down
+    """
+    # Normalize the gravity vector
+    magnitude = np.sqrt(grav_x**2 + grav_y**2 + grav_z**2)
+    if magnitude < 0.001:
+        return 0.0, 0.0
+
+    gx = grav_x / magnitude
+    gy = grav_y / magnitude
+    gz = grav_z / magnitude
+
+    # Roll (bank angle): rotation around forward axis
+    # When banking right, gravity has a positive Y component
+    roll = np.degrees(np.arctan2(gy, gz))
+
+    # Pitch: rotation around right wing axis
+    # When pitching up, gravity has a negative X component (nose up, tail down)
+    pitch = np.degrees(np.arctan2(-gx, np.sqrt(gy**2 + gz**2)))
+
+    return pitch, roll
+
+
 def undistort_pts():
     with open('refined_detections.json', 'r') as file:
         vision_data = json.load(file)['detections']
@@ -213,6 +246,10 @@ def undistort_pts():
 
     # Build lookup dict: frame_number -> telemetry entry (exact matches only)
     telemetry_by_frame = {entry['frame_number']: entry for entry in telemetry_data}
+
+    # Find minimum altitude for normalization (lowest point becomes 0)
+    min_altitude = min(entry['altitude'] for entry in telemetry_data)
+    print(f"Minimum altitude in telemetry: {min_altitude}m (will be normalized to 0)")
 
     vectors = {}
     skipped_count = 0
@@ -231,12 +268,21 @@ def undistort_pts():
         heading = telem.get('heading')
         lat = telem.get('latitude')
         lon = telem.get('longitude')
-        alt = telem.get('altitude')
+        # Normalize altitude: subtract minimum so lowest is 0
+        alt = telem.get('altitude') - min_altitude if telem.get('altitude') is not None else None
+
+        # Get gravity vector for orientation
+        grav_x = telem.get('grav_x', 0.0)
+        grav_y = telem.get('grav_y', 0.0)
+        grav_z = telem.get('grav_z', 1.0)
 
         if not heading or lat is None or lon is None:
             print(f"Skipping frame {frame_number}: missing data")
             skipped_count += 1
             continue
+
+        # Calculate pitch and roll from gravity vector
+        pitch, bank_angle = calculate_pitch_roll_from_gravity(grav_x, grav_y, grav_z)
 
         for detection in frame_detections:
             x, y = detection['center_x'], detection['center_y']
@@ -251,6 +297,9 @@ def undistort_pts():
                 'vector_x': vector[0],
                 'vector_y': vector[1],
                 'vector_z': vector[2],
+                'heading': heading,
+                'pitch': pitch,
+                'bank_angle': bank_angle,
             }
 
     print(f"\nProcessed {len(vectors)} detections, skipped {skipped_count} frames (not GPS)")
