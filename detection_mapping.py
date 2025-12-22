@@ -246,7 +246,6 @@ def undistort_pts():
 
     # Build lookup dict: frame_number -> telemetry entry (exact matches only)
     telemetry_by_frame = {entry['frame_number']: entry for entry in telemetry_data}
-
     # Find minimum altitude for normalization (lowest point becomes 0)
     min_altitude = min(entry['altitude'] for entry in telemetry_data)
     print(f"Minimum altitude in telemetry: {min_altitude}m (will be normalized to 0)")
@@ -257,6 +256,7 @@ def undistort_pts():
     for frame_data in vision_data:
         frame_number = frame_data['frame_number']
         frame_detections = frame_data['detections']
+
 
         # ONLY process if this exact frame has telemetry (GPS) data
         if frame_number not in telemetry_by_frame:
@@ -286,6 +286,13 @@ def undistort_pts():
 
         for detection in frame_detections:
             x, y = detection['center_x'], detection['center_y']
+            target_area = detection['area']
+            target_vertices = detection['vertices']
+            target_circularity = detection['circularity']
+            target_aspect_ratio = detection['aspect_ratio']
+            target_extent = detection['extent']
+            target_solidity = detection['solidity']
+
             print(frame_number)
             # Pass pixel coordinates directly
             vector = get_vector_for_belly_mount(x, y, heading)
@@ -297,6 +304,14 @@ def undistort_pts():
                 'vector_x': vector[0],
                 'vector_y': vector[1],
                 'vector_z': vector[2],
+                'pixel_x': x,
+                'pixel_y': y,
+                'area': target_area,
+                'vertices': target_vertices,
+                'circularity': target_circularity,
+                'aspect_ratio': target_aspect_ratio,
+                'extent': target_extent,
+                'solidity': target_solidity,
                 'heading': heading,
                 'pitch': pitch,
                 'bank_angle': bank_angle,
