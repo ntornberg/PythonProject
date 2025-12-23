@@ -35,15 +35,31 @@ def has_parallel_edges(approx, tolerance=15):
     return False
 
 
-def process_frame(frame, params):
+# Line profiler decorator - no-op if not running under kernprof
+try:
+    profile
+except NameError:
+    def profile(func):
+        return func
+
+
+@profile
+def process_frame(frame, params, fast_mode=False):
     """
-    Process a frame and return detections and visualization data
+    Process a frame and return detections and visualization data.
 
     params dict should contain:
         blur_size, k_size, open_k_size, alpha, thresh_val,
         min_area, max_area, max_circularity, parallel_tolerance
+        
+    fast_mode: If True, skip storing intermediate images and rejected contours
+               (much faster, use when PREVIEW_MODE=False)
     """
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    # Skip conversion if already grayscale (1 channel)
+    if len(frame.shape) == 2:
+        gray = frame
+    else:
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
     # Median blur
     blur_size = params.get('blur_size', 3)
@@ -79,36 +95,45 @@ def process_frame(frame, params):
     min_extent = params.get('min_extent', 0.4)
     max_extent = params.get('max_extent', 0.65)
     parallel_tolerance = params.get('parallel_tolerance', 15)
+    max_verticies = params.get('max_vertices', 4)
+    min_verticies = params.get('min_vertices', 4)
 
     # Results
     detections = []
-    rejected_area_contours = []
-    rejected_extent_contours = []
-    rejected_vertices_contours = []
-    rejected_parallel_contours = []
-    passed_contours = []
+    
+    # Only track these in non-fast mode
+    if fast_mode:
+        rejected_area_contours = None
+        rejected_extent_contours = None
+        rejected_vertices_contours = None
+        rejected_parallel_contours = None
+        passed_contours = None
+    else:
+        rejected_area_contours = []
+        rejected_extent_contours = []
+        rejected_vertices_contours = []
+        rejected_parallel_contours = []
+        passed_contours = []
 
     for cnt in contours:
         area = cv2.contourArea(cnt)
 
         # Filter by area
         if area < min_area or area > max_area:
-            rejected_area_contours.append((cnt, area))
+            if not fast_mode:
+                rejected_area_contours.append((cnt, area))
             continue
-
         # Get bounding rect for extent calculation
         x, y, w, h = cv2.boundingRect(cnt)
         rect_area = w * h
 
         # Calculate extent (ratio of contour area to bounding rect area)
-        # Triangle/bowtie shapes: ~0.4-0.65
-        # Circle: ~0.78
-        # Square: ~1.0
         extent = float(area) / rect_area if rect_area > 0 else 0
 
         # Filter by extent - keep triangle/bowtie shapes
         if extent < min_extent or extent > max_extent:
-            rejected_extent_contours.append((cnt, extent))
+            if not fast_mode:
+                rejected_extent_contours.append((cnt, extent))
             continue
 
         # Compute convex hull
@@ -123,23 +148,29 @@ def process_frame(frame, params):
             continue
         circularity = (4 * np.pi * hull_area) / (perimeter * perimeter)
 
-        # Calculate solidity (ratio of contour area to convex hull area)
-        # Values close to 1.0 mean convex shape, lower values mean indentations
+        # Calculate solidity
         solidity = float(area) / hull_area if hull_area > 0 else 0
 
-        # Approximate the hull to get vertices
         # Approximate the hull to get vertices
         epsilon = 0.02 * cv2.arcLength(hull, True)
         approx = cv2.approxPolyDP(hull, epsilon, True)
 
         # Need at least 4 points
         if len(approx) < 4:
-            rejected_vertices_contours.append((hull, len(approx)))
+            if not fast_mode:
+                rejected_vertices_contours.append((hull, len(approx)))
+            continue
+
+        # Filter by vertex count
+        if len(approx) < min_verticies or len(approx) > max_verticies:
+            if not fast_mode:
+                rejected_vertices_contours.append((hull, len(approx)))
             continue
 
         # Check for parallel edges
         if not has_parallel_edges(approx, parallel_tolerance):
-            rejected_parallel_contours.append((hull, len(approx)))
+            if not fast_mode:
+                rejected_parallel_contours.append((hull, len(approx)))
             continue
 
         # Passed all filters
@@ -155,9 +186,14 @@ def process_frame(frame, params):
             "solidity": round(solidity, 3)
         }
         detections.append(detection)
-        passed_contours.append((hull, approx, detection))
+        if not fast_mode:
+            passed_contours.append((hull, approx, detection))
 
-    # Return all data for visualization
+    # Fast mode: return minimal result
+    if fast_mode:
+        return {'detections': detections}
+
+    # Full mode: return all data for visualization
     return {
         'detections': detections,
         'passed_contours': passed_contours,
@@ -172,6 +208,7 @@ def process_frame(frame, params):
         'boosted_gradient': boosted_gradient,
         'binary': binary
     }
+
 
 
 def draw_detections(frame, result, show_rejected=True):
@@ -239,12 +276,13 @@ def create_trackbars(window_name='Tuning'):
 
 def show_all_visualizations(result, frame, prefix=''):
     """Show all debug visualizations"""
-    cv2.imshow(f'{prefix}Grayscale', result['gray'])
-    cv2.imshow(f'{prefix}Median Blur', result['blur'])
-    cv2.imshow(f'{prefix}Gradient', result['gradient'])
-    cv2.imshow(f'{prefix}Gradient Cleaned', result['gradient_clean'])
-    cv2.imshow(f'{prefix}Boosted Gradient', result['boosted_gradient'])
-    cv2.imshow(f'{prefix}Binary Threshold', result['binary'])
+    from ..visualization import show_image
+    show_image(f'{prefix}Grayscale', result['gray'])
+    show_image(f'{prefix}Median Blur', result['blur'])
+    show_image(f'{prefix}Gradient', result['gradient'])
+    show_image(f'{prefix}Gradient Cleaned', result['gradient_clean'])
+    show_image(f'{prefix}Boosted Gradient', result['boosted_gradient'])
+    show_image(f'{prefix}Binary Threshold', result['binary'])
 
     # Rejected visualizations
     rejected_area = frame.copy()
@@ -253,7 +291,7 @@ def show_all_visualizations(result, frame, prefix=''):
         x, y, w, h = cv2.boundingRect(cnt)
         cv2.putText(rejected_area, f"A:{int(area)}", (x, y - 5),
                    cv2.FONT_HERSHEY_SIMPLEX, 0.3, (0, 255, 255), 1)
-    cv2.imshow(f'{prefix}Rejected: Area', rejected_area)
+    show_image(f'{prefix}Rejected: Area', rejected_area)
 
     rejected_extent = frame.copy()
     for cnt, ext in result['rejected_extent']:
@@ -261,7 +299,7 @@ def show_all_visualizations(result, frame, prefix=''):
         x, y, w, h = cv2.boundingRect(cnt)
         cv2.putText(rejected_extent, f"E:{ext:.2f}", (x, y - 5),
                    cv2.FONT_HERSHEY_SIMPLEX, 0.3, (255, 0, 255), 1)
-    cv2.imshow(f'{prefix}Rejected: Extent', rejected_extent)
+    show_image(f'{prefix}Rejected: Extent', rejected_extent)
 
     hulls_display = frame.copy()
     for hull, verts in result['rejected_vertices']:
@@ -270,7 +308,7 @@ def show_all_visualizations(result, frame, prefix=''):
         cv2.drawContours(hulls_display, [hull], 0, (0, 128, 255), 1)
     for hull, approx, det in result['passed_contours']:
         cv2.drawContours(hulls_display, [hull], 0, (0, 255, 0), 2)
-    cv2.imshow(f'{prefix}Convex Hulls', hulls_display)
+    show_image(f'{prefix}Convex Hulls', hulls_display)
 
 
 def process_frame_second_pass(frame, params):

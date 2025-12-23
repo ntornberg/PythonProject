@@ -71,12 +71,9 @@ def batch_extract_frames(video_path, frame_numbers, use_threading=True, scale_fa
         current_idx = int(decoded_frame.pts * stream.time_base * fps)
 
         if current_idx in frame_set:
-            # Convert to BGR numpy array
+            # Convert to BGR numpy array (downscaling using FFmpeg scalar if needed)
             if scale_factor < 1.0:
-                # Resize during decode for speed
-                frame_rgb = decoded_frame.to_ndarray(format='bgr24')
-                frame_resized = cv2.resize(frame_rgb, (new_width, new_height), interpolation=cv2.INTER_AREA)
-                frames_dict[current_idx] = frame_resized
+                frames_dict[current_idx] = decoded_frame.reformat(width=new_width, height=new_height, format="bgr24").to_ndarray()
             else:
                 frames_dict[current_idx] = decoded_frame.to_ndarray(format='bgr24')
 

@@ -31,6 +31,7 @@ RUN_MODE = 'first'
 # ============== PREVIEW MODE ==============
 # Set to False to skip all preview windows and debug displays for faster processing
 PREVIEW_MODE = True
+DEFAULT_DISPLAY_SCALE = 1.0  # Default zoom level for preview windows
 
 # ============== DETECTION PARAMETERS ==============
 DEFAULT_FIRST_PASS_PARAMS = {
@@ -39,11 +40,11 @@ DEFAULT_FIRST_PASS_PARAMS = {
     'min_area': 100,
     'max_area': 5000,
     'min_vertices': 4,
-    'max_vertices': 8
+    'max_vertices': 4
 }
 
 # First pass settings
-FIRST_PASS_SCALE = 0.25  # Process at half resolution for speed
+FIRST_PASS_SCALE = 0.5  # Process at half resolution for speed
 FIRST_PASS_FRAME_SKIP = 3  # Process every Nth GPS frame
 FIRST_PASS_START_TIME = 2 * 60 + 30  # Start at 2:30 (seconds)
 

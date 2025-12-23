@@ -22,7 +22,9 @@ from .utils.detection import (
 from .x_pattern import detect_x_pattern, get_rejection_reason
 from .visualization import (
     draw_shi_tomasi_corners, create_metrics_panel, 
-    draw_refined_detection, ScrollableROIViewer
+    draw_refined_detection, ScrollableROIViewer,
+    show_image, get_display_scale, set_display_scale,
+    check_redraw, reset_redraw
 )
 
 
@@ -250,7 +252,9 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
 
             # Handle keyboard input
             quit_requested = _handle_second_pass_keyboard(
-                roi_data_list, refined_detections, output_path
+                roi_data_list, refined_detections, output_path,
+                frame_number, frame_idx, len(all_detections), num_detections,
+                frame, frame_refined_detections
             )
             if quit_requested:
                 break
@@ -321,17 +325,12 @@ def _show_second_pass_visualization(frame, roi_data_list, refined_detections,
         roi_data['corner_scaled'] = corner_scaled
         roi_data['panel_width'] = 300
 
-        # Show windows
-        cv2.namedWindow(f'ROI {i+1}', cv2.WINDOW_NORMAL)
-        cv2.namedWindow(f'ROI {i+1} Corners', cv2.WINDOW_NORMAL)
-        cv2.namedWindow(f'ROI {i+1} Binary', cv2.WINDOW_NORMAL)
-
         # Combine ROI and metrics
         _update_combined_display(roi_data)
-        cv2.imshow(f'ROI {i+1} Corners', corner_scaled)
+        show_image(f'ROI {i+1} Corners', corner_scaled)
 
         binary_scaled = cv2.resize(result['binary'], None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
-        cv2.imshow(f'ROI {i+1} Binary', binary_scaled)
+        show_image(f'ROI {i+1} Binary', binary_scaled)
 
         # Draw on main frame
         det = roi_data['det']
@@ -349,8 +348,7 @@ def _show_second_pass_visualization(frame, roi_data_list, refined_detections,
                f"Original: {num_detections} | Refined: {len(refined_detections)}",
                (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 255, 0), 2)
 
-    cv2.namedWindow('Full Frame', cv2.WINDOW_NORMAL)
-    cv2.imshow('Full Frame', frame)
+    show_image('Full Frame', frame)
 
 
 def _update_combined_display(roi_data):
@@ -390,15 +388,38 @@ def _update_combined_display(roi_data):
                    (roi_display.shape[1] + 10, visible_height - 10),
                    cv2.FONT_HERSHEY_SIMPLEX, 0.4, (100, 100, 255), 1)
 
-    cv2.imshow(f'ROI {i+1}', combined)
+    show_image(f'ROI {i+1}', combined)
 
 
-def _handle_second_pass_keyboard(roi_data_list, refined_detections, output_path):
+def _handle_second_pass_keyboard(roi_data_list, refined_detections, output_path,
+                                    frame_number=None, frame_idx=None, total_frames=None, 
+                                    num_detections=None, frame=None, frame_refined_detections=None):
     """Handle keyboard input for second pass. Returns True if quit requested."""
     scroll_step = 50
+    reset_redraw()
 
     while True:
-        key = cv2.waitKey(50) & 0xFF
+        key = cv2.waitKey(20) & 0xFF
+
+        # Check for redraw signal (mouse drag/wheel)
+        if check_redraw():
+            for rd in roi_data_list:
+                _update_combined_display(rd)
+                show_image(f'ROI {rd["index"]+1} Corners', rd['corner_scaled'])
+                binary_scaled = cv2.resize(rd['result']['binary'], None, fx=4, fy=4, interpolation=cv2.INTER_NEAREST)
+                show_image(f'ROI {rd["index"]+1} Binary', binary_scaled)
+            
+            if frame is not None:
+                frame_copy = frame.copy()
+                for rd_det in frame_refined_detections or []:
+                    draw_refined_detection(frame_copy, rd_det)
+                
+                cv2.putText(frame_copy, f"Frame: {frame_number} ({frame_idx+1}/{total_frames}) | "
+                           f"Original: {num_detections} | Refined: {len(frame_refined_detections or [])}",
+                           (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 255, 0), 2)
+                show_image('Full Frame', frame_copy)
+            
+            reset_redraw()
 
         # Scroll controls
         if key == ord('w') or key == ord('W'):
@@ -412,6 +433,19 @@ def _handle_second_pass_keyboard(roi_data_list, refined_detections, output_path)
                 if roi_data.get('scroll_max', 0) > 0:
                     roi_data['scroll_pos'] = min(roi_data['scroll_max'], roi_data['scroll_pos'] + scroll_step)
                     _update_combined_display(roi_data)
+            continue
+
+        # Zoom controls
+        elif key == ord('+') or key == ord('='):
+            new_scale = get_display_scale() + 0.1
+            set_display_scale(new_scale)
+            print(f"Zoom level: {new_scale:.2f}x")
+            # Redraw triggered by set_display_scale -> check_redraw
+            continue
+        elif key == ord('-') or key == ord('_'):
+            new_scale = get_display_scale() - 0.1
+            set_display_scale(new_scale)
+            print(f"Zoom level: {new_scale:.2f}x")
             continue
 
         # Action keys
