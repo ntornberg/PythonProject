@@ -1,6 +1,6 @@
 {
   "video_path": "C:\\Users\\koala\\Downloads\\100GOPRO\\100GOPRO\\GX010007.MP4",
-  "total_frames_with_detections": 219,
+  "total_frames_with_detections": 227,
   "detections": [
     {
       "frame_number": 4716,
@@ -4293,6 +4293,262 @@
           "w": 26,
           "h": 18,
           "area": 61,
+          "vertices": 7
+        }
+      ]
+    },
+    {
+      "frame_number": 7938,
+      "detections": [
+        {
+          "x": 3048,
+          "y": 1454,
+          "w": 30,
+          "h": 22,
+          "area": 71,
+          "vertices": 6
+        }
+      ]
+    },
+    {
+      "frame_number": 7984,
+      "detections": [
+        {
+          "x": 2528,
+          "y": 1352,
+          "w": 30,
+          "h": 16,
+          "area": 64,
+          "vertices": 6
+        }
+      ]
+    },
+    {
+      "frame_number": 8023,
+      "detections": [
+        {
+          "x": 4132,
+          "y": 2464,
+          "w": 34,
+          "h": 20,
+          "area": 68,
+          "vertices": 7
+        }
+      ]
+    },
+    {
+      "frame_number": 8046,
+      "detections": [
+        {
+          "x": 4500,
+          "y": 1324,
+          "w": 30,
+          "h": 22,
+          "area": 67,
+          "vertices": 7
+        }
+      ]
+    },
+    {
+      "frame_number": 8089,
+      "detections": [
+        {
+          "x": 4000,
+          "y": 2058,
+          "w": 68,
+          "h": 10,
+          "area": 73,
+          "vertices": 4
+        }
+      ]
+    },
+    {
+      "frame_number": 8113,
+      "detections": [
+        {
+          "x": 1098,
+          "y": 2720,
+          "w": 30,
+          "h": 20,
+          "area": 84,
+          "vertices": 7
+        },
+        {
+          "x": 1938,
+          "y": 2700,
+          "w": 26,
+          "h": 22,
+          "area": 64,
+          "vertices": 6
+        },
+        {
+          "x": 1390,
+          "y": 2604,
+          "w": 40,
+          "h": 28,
+          "area": 117,
+          "vertices": 6
+        },
+        {
+          "x": 2138,
+          "y": 2588,
+          "w": 22,
+          "h": 24,
+          "area": 60,
+          "vertices": 6
+        },
+        {
+          "x": 2108,
+          "y": 2564,
+          "w": 38,
+          "h": 16,
+          "area": 77,
+          "vertices": 6
+        },
+        {
+          "x": 94,
+          "y": 2542,
+          "w": 32,
+          "h": 24,
+          "area": 91,
+          "vertices": 9
+        },
+        {
+          "x": 334,
+          "y": 2520,
+          "w": 24,
+          "h": 28,
+          "area": 67,
+          "vertices": 6
+        },
+        {
+          "x": 176,
+          "y": 2484,
+          "w": 38,
+          "h": 28,
+          "area": 122,
+          "vertices": 7
+        },
+        {
+          "x": 280,
+          "y": 2466,
+          "w": 22,
+          "h": 24,
+          "area": 63,
+          "vertices": 8
+        },
+        {
+          "x": 1610,
+          "y": 2096,
+          "w": 34,
+          "h": 46,
+          "area": 161,
+          "vertices": 7
+        }
+      ]
+    },
+    {
+      "frame_number": 8118,
+      "detections": [
+        {
+          "x": 3694,
+          "y": 2448,
+          "w": 18,
+          "h": 30,
+          "area": 69,
+          "vertices": 5
+        },
+        {
+          "x": 3722,
+          "y": 2432,
+          "w": 24,
+          "h": 30,
+          "area": 83,
+          "vertices": 6
+        },
+        {
+          "x": 3748,
+          "y": 2414,
+          "w": 22,
+          "h": 28,
+          "area": 74,
+          "vertices": 8
+        },
+        {
+          "x": 3724,
+          "y": 2362,
+          "w": 26,
+          "h": 40,
+          "area": 111,
+          "vertices": 7
+        },
+        {
+          "x": 3706,
+          "y": 2256,
+          "w": 28,
+          "h": 44,
+          "area": 147,
+          "vertices": 4
+        },
+        {
+          "x": 3756,
+          "y": 2208,
+          "w": 28,
+          "h": 18,
+          "area": 67,
+          "vertices": 8
+        },
+        {
+          "x": 3768,
+          "y": 2158,
+          "w": 24,
+          "h": 28,
+          "area": 75,
+          "vertices": 6
+        },
+        {
+          "x": 4230,
+          "y": 1534,
+          "w": 38,
+          "h": 28,
+          "area": 117,
+          "vertices": 6
+        },
+        {
+          "x": 4472,
+          "y": 1422,
+          "w": 24,
+          "h": 18,
+          "area": 65,
+          "vertices": 7
+        },
+        {
+          "x": 4226,
+          "y": 1360,
+          "w": 30,
+          "h": 18,
+          "area": 66,
+          "vertices": 6
+        }
+      ]
+    },
+    {
+      "frame_number": 8146,
+      "detections": [
+        {
+          "x": 1922,
+          "y": 378,
+          "w": 50,
+          "h": 12,
+          "area": 64,
+          "vertices": 4
+        },
+        {
+          "x": 2094,
+          "y": 58,
+          "w": 30,
+          "h": 30,
+          "area": 97,
           "vertices": 7
         }
       ]

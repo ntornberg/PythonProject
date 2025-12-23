@@ -43,7 +43,7 @@ DEFAULT_FIRST_PASS_PARAMS = {
 }
 
 # First pass settings
-FIRST_PASS_SCALE = 0.5  # Process at half resolution for speed
+FIRST_PASS_SCALE = 0.25  # Process at half resolution for speed
 FIRST_PASS_FRAME_SKIP = 3  # Process every Nth GPS frame
 FIRST_PASS_START_TIME = 2 * 60 + 30  # Start at 2:30 (seconds)
 
