@@ -53,10 +53,21 @@ def load_valid_gps_frames():
     return valid_frames
 
 
+# Default params when not in preview mode - defined once to avoid repeated dict creation
+_DEFAULT_FIRST_PASS_PARAMS = {
+    'blur': 5,
+    'thresh': 127,
+    'min_area': 100,
+    'max_area': 5000,
+    'min_vertices': 4,
+    'max_vertices': 8
+}
+
+
 def run_first_pass():
     """First pass - scan video at lower resolution to find candidate detections.
-    Only processes frames that have GPS data in the telemetry."""
-    cap = cv2.VideoCapture(video_path)
+    Only processes frames that have GPS data in the telemetry.
+    Uses PyAV batch extraction for ~10-50x faster sequential decoding."""
     all_detections = []
 
     # Load valid GPS frames - ONLY these exact frames will be processed
@@ -68,8 +79,10 @@ def run_first_pass():
     if PREVIEW_MODE:
         create_trackbars('Tuning')
 
-    # Get the FPS of your specific video
-    fps = cap.get(cv2.CAP_PROP_FPS)
+    # Get video info for FPS calculation
+    from video_utils import get_video_info
+    video_info = get_video_info(video_path)
+    fps = video_info['fps']
     if fps == 0: fps = 30
 
     # Calculate the target frame (start time)
@@ -77,66 +90,59 @@ def run_first_pass():
 
     # Filter GPS frames to only those after the start time, with skip
     frame_skip = 3  # Process every Nth GPS frame
-    gps_frames_to_process = [f for f in gps_frames_sorted if f >= start_frame]
-    gps_frames_to_process = gps_frames_to_process[::frame_skip]  # Skip every Nth
+    gps_frames_after_start = [f for f in gps_frames_sorted if f >= start_frame]
+    gps_frames_to_process = gps_frames_after_start[::frame_skip]
 
-    print(f"GPS frames after start time: {len([f for f in gps_frames_sorted if f >= start_frame])}")
+    print(f"GPS frames after start time: {len(gps_frames_after_start)}")
     print(f"GPS frames to process (with skip={frame_skip}): {len(gps_frames_to_process)}")
-
-    frames_processed = 0
 
     print("=== FIRST PASS ===")
     print(f"Processing ONLY GPS frames (every {frame_skip}th)")
-    print("Controls: 'q' = quit, 'p' = pause")
+    if PREVIEW_MODE:
+        print("Controls: 'q' = quit, 'p' = pause")
 
-    # Debug: Print original video dimensions once
-    first_frame_debug = True
+    # === BATCH FRAME EXTRACTION (MAJOR SPEEDUP) ===
+    # Use PyAV sequential decoding instead of cv2 random seeking
+    # scale_factor=0.5 extracts at half resolution for faster processing
+    target_scale = 0.5  # Process at half resolution for speed
+    print(f"\nBatch extracting {len(gps_frames_to_process)} frames at {target_scale:.0%} resolution...")
+    frames_cache, (cache_w, cache_h) = batch_extract_frames(
+        video_path, 
+        gps_frames_to_process, 
+        scale_factor=target_scale
+    )
+    print(f"Extracted {len(frames_cache)} frames ({cache_w}x{cache_h})")
+    
+    # Compute scale factors once (for scaling detections back to original resolution)
+    orig_w, orig_h = video_info['width'], video_info['height']
+    scale_x = orig_w / cache_w
+    scale_y = orig_h / cache_h
+    print(f"Original: {orig_w}x{orig_h}, Cached: {cache_w}x{cache_h}")
+    print(f"Scale factors: X={scale_x:.4f}, Y={scale_y:.4f}")
+
+    # Pre-select params function based on mode
+    if PREVIEW_MODE:
+        get_params = lambda: get_params_from_trackbars('Tuning')
+    else:
+        get_params = lambda: _DEFAULT_FIRST_PASS_PARAMS
+
+    frames_processed = 0
+    quit_requested = False
 
     for frame_number in gps_frames_to_process:
-        # Seek to the exact GPS frame
-        cap.set(cv2.CAP_PROP_POS_FRAMES, frame_number)
-        ret, frame = cap.read()
-        if not ret:
-            print(f"Could not read frame {frame_number}")
+        # Get frame from cache (already extracted!)
+        frame = frames_cache.get(frame_number)
+        if frame is None:
+            print(f"Could not get frame {frame_number} from cache")
             continue
 
         frames_processed += 1
 
-        # Resize for performance - PRESERVE ASPECT RATIO
-        orig_h, orig_w = frame.shape[:2]
-        target_w, target_h = 1280, 720
-
-        scale_factor = min(target_w / orig_w, target_h / orig_h)
-        new_w = int(orig_w * scale_factor)
-        new_h = int(orig_h * scale_factor)
-
-        frame_small = cv2.resize(frame, (new_w, new_h))
-
-        # Debug: Print dimensions once
-        if first_frame_debug:
-            print(f"Original frame: {orig_w}x{orig_h}, Resized to: {new_w}x{new_h}")
-            print(f"Scale factors: X={orig_w/new_w:.4f}, Y={orig_h/new_h:.4f}")
-            first_frame_debug = False
-
-        # Get params and process
-        if PREVIEW_MODE:
-            params = get_params_from_trackbars('Tuning')
-        else:
-            # Default params when not in preview mode
-            params = {
-                'blur': 5,
-                'thresh': 127,
-                'min_area': 100,
-                'max_area': 5000,
-                'min_vertices': 4,
-                'max_vertices': 8
-            }
-        result = process_frame(frame_small, params)
+        # Get params and process (frame is already at reduced resolution)
+        params = get_params()
+        result = process_frame(frame, params)
 
         # Scale detections to original frame size
-        scale_x = orig_w / new_w
-        scale_y = orig_h / new_h
-
         frame_detections = []
         for det in result['detections']:
             scaled_det = {
@@ -155,10 +161,14 @@ def run_first_pass():
                 "detections": frame_detections
             })
 
+        # Progress indicator (non-preview mode)
+        if not PREVIEW_MODE:
+            if frames_processed % 50 == 0:
+                print(f"\rProcessed {frames_processed}/{len(gps_frames_to_process)} frames, {len(all_detections)} with detections...", end='', flush=True)
+
         # Only show preview if PREVIEW_MODE is enabled
         if PREVIEW_MODE:
-            # Draw and show
-            display = draw_detections(frame_small, result)
+            display = draw_detections(frame, result)
             cv2.putText(display, f"GPS Frame: {frame_number} | Processed: {frames_processed} | Detections: {len(result['detections'])}",
                        (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
 
@@ -170,19 +180,14 @@ def run_first_pass():
                 circularity = det.get('circularity', 0)
                 extent = det.get('extent', 0)
                 solidity = det.get('solidity', 0)
-
-                # Calculate aspect ratio
                 aspect_ratio = float(w) / h if h > 0 else 0
 
-                # Draw info box near detection
                 info_x = x + w + 5
                 info_y = y
 
-                # Background for text
                 cv2.rectangle(display, (info_x, info_y), (info_x + 150, info_y + 105), (0, 0, 0), -1)
                 cv2.rectangle(display, (info_x, info_y), (info_x + 150, info_y + 105), (0, 255, 0), 1)
 
-                # Detection info text
                 cv2.putText(display, f"#{det_idx+1} V:{vertices}", (info_x + 5, info_y + 15),
                            cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 255, 0), 1)
                 cv2.putText(display, f"Area: {area}", (info_x + 5, info_y + 30),
@@ -197,21 +202,20 @@ def run_first_pass():
                            cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1)
 
             cv2.imshow('Detection Feed', display)
-
-            # Show all visualizations
-            show_all_visualizations(result, frame_small)
+            show_all_visualizations(result, frame)
 
             key = cv2.waitKey(30) & 0xFF
             if key == ord('q'):
+                quit_requested = True
                 break
             elif key == ord('p'):
                 cv2.waitKey(-1)
 
-    cap.release()
     if PREVIEW_MODE:
         cv2.destroyAllWindows()
 
     # Save detections
+    print()  # Newline after progress
     with open(detections_path, 'w') as f:
         json.dump({
             "video_path": video_path,
