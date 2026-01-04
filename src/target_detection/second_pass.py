@@ -11,7 +11,10 @@ import numpy as np
 
 from .config import (
     VIDEO_PATH, TELEMETRY_PATH, DETECTIONS_PATH, REFINED_PATH,
-    PREVIEW_MODE
+    PREVIEW_MODE, USE_YOLO_DETECTION
+)
+from .yolo_detector import (
+    is_yolo_available, load_yolo_model, run_sliced_inference, draw_yolo_detections
 )
 from .telemetry import load_valid_gps_frames
 from .utils.video import batch_extract_frames, get_video_info
@@ -26,12 +29,15 @@ from .visualization import (
     show_image, get_display_scale, set_display_scale,
     check_redraw, reset_redraw
 )
+from .utils.geo import TARGET_OBJECT_POINTS, get_camera_matrix, FRAME_W, FRAME_H, undistort_points_fisheye
 
 
-# Second pass specific settings
+# Local constants for second pass
+DEFAULT_PADDING = 50
 SECOND_PASS_FRAME_SKIP = 2  # Process every Nth detection
 SECOND_PASS_SCALE = 1.0  # Full resolution
-DEFAULT_PADDING = 50
+
+
 
 
 def run_second_pass(video_path=None, detections_path=None, output_path=None,
@@ -71,20 +77,23 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
     print(f"\n=== SECOND PASS ===")
     print(f"Input: {len(all_detections)} frames with detections")
     print("Only processing frames that are exact GPS frames")
+    
+    # Load YOLO model if enabled
+    yolo_model = None
+    if USE_YOLO_DETECTION and is_yolo_available():
+        yolo_model = load_yolo_model()
+        if yolo_model:
+            print("YOLO slicing detection ENABLED")
+        else:
+            print("YOLO model not found, using classical detection only")
+    else:
+        print("YOLO detection disabled or unavailable")
     if PREVIEW_MODE:
         print("Controls: any key = next, 'q' = quit, 's' = save, 'v' = toggle viz")
 
     # Get video info
     video_info = get_video_info(video_path)
     width, height = video_info['width'], video_info['height']
-
-    # Create tuning window
-    if PREVIEW_MODE:
-        create_trackbars('Tuning')
-        def nothing(x): pass
-        cv2.createTrackbar('Padding', 'Tuning', DEFAULT_PADDING, 200, nothing)
-        cv2.createTrackbar('MinLineLen', 'Tuning', 20, 200, nothing)
-        cv2.createTrackbar('MergeGap', 'Tuning', 15, 100, nothing)
 
     refined_detections = []
 
@@ -104,22 +113,60 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
         frames_to_process.append((frame_idx, frame_data))
 
     print(f"Frames to process: {len(frames_to_process)}, skipped (not GPS frame): {frames_skipped_no_gps}")
-
     # Batch extract frames
     frame_numbers = [fd['frame_number'] for _, fd in frames_to_process]
-    print(f"Batch extracting {len(frame_numbers)} frames...")
-    frames_cache, (cached_width, cached_height) = batch_extract_frames(
-        video_path, frame_numbers, scale_factor=SECOND_PASS_SCALE
-    )
-    print(f"Extracted {len(frames_cache)} frames into cache ({cached_width}x{cached_height})")
+    print(f"Batch extracting {len(frame_numbers)} frames...", flush=True)
+    import sys
+    sys.stdout.flush()
+    try:
+        frames_cache, (cached_width, cached_height) = batch_extract_frames(
+            video_path, frame_numbers, scale_factor=SECOND_PASS_SCALE
+        )
+        sys.stdout.flush()
+        print("[DEBUG] batch_extract_frames returned OK", flush=True)
+        sys.stdout.flush()
+        with open("debug_checkpoint.txt", "a") as f:
+            f.write("second_pass.py: after batch_extract_frames returned\n")
+    except Exception as e:
+        print(f"[ERROR] batch_extract_frames failed: {e}", flush=True)
+        import traceback
+        traceback.print_exc()
+        raise
+    
+    print(f"Extracted {len(frames_cache)} frames into cache ({cached_width}x{cached_height})", flush=True)
+    sys.stdout.flush()
 
     width, height = cached_width, cached_height
     show_viz = PREVIEW_MODE
+    
+    print("[DEBUG] About to create trackbars...", flush=True)
+    sys.stdout.flush()
+    # Create tuning window only when ready to display (after all loading)
+    if PREVIEW_MODE:
+        create_trackbars('Tuning')
+        def nothing(x): pass
+        cv2.createTrackbar('Padding', 'Tuning', DEFAULT_PADDING, 200, nothing)
+        cv2.createTrackbar('MinLineLen', 'Tuning', 20, 200, nothing)
+        cv2.createTrackbar('MergeGap', 'Tuning', 15, 100, nothing)
+    print("[DEBUG] Trackbars created", flush=True)
 
     # Progress tracking
     frames_with_valid_detections = 0
     total_rois_processed = 0
     total_rois_passed = 0
+    pnp_data_all = {}  # Collect PnP data for all frames
+
+    # YOLO warmup - force initialization with a small test image
+    if yolo_model is not None:
+        import time as _time
+        print("\n[YOLO] Running warmup inference...", flush=True)
+        t_warmup = _time.time()
+        warmup_img = np.zeros((640, 640, 3), dtype=np.uint8)
+        # Run through sliced inference with small image (no slicing needed)
+        _ = run_sliced_inference(warmup_img, model=yolo_model, verbose=False)
+        print(f"[YOLO] Warmup done in {_time.time() - t_warmup:.2f}s", flush=True)
+
+    print(f"\n[DEBUG] Starting main processing loop with {len(frames_to_process)} frames...", flush=True)
 
     for frame_idx, frame_data in frames_to_process:
         frame_number = frame_data['frame_number']
@@ -134,7 +181,20 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
             continue
 
         frame_refined_detections = []
+        frame_pnp_data = []  # Collect PnP data for this frame
         padding = cv2.getTrackbarPos('Padding', 'Tuning') if PREVIEW_MODE else DEFAULT_PADDING
+
+        # Run YOLO sliced inference on full frame if available
+        yolo_detections = []
+        if yolo_model is not None:
+            import time as _time
+            print(f"\n  [DEBUG] Starting YOLO inference for frame {frame_number}...", flush=True)
+            t_yolo_start = _time.time()
+            yolo_detections = run_sliced_inference(
+                frame, model=yolo_model, verbose=False
+            )
+            t_yolo_end = _time.time()
+            print(f"  [DEBUG] YOLO inference took {t_yolo_end - t_yolo_start:.2f}s, found {len(yolo_detections)} detections", flush=True)
 
         roi_data_list = []
 
@@ -173,6 +233,75 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
             passed = has_4vertex and has_valid_pattern
 
             rejection_reason = get_rejection_reason(shi_tomasi_result, result['detections'])
+            
+            # PnP pose estimation
+            pose_result = None
+            if shi_tomasi_result['is_valid_x_pattern']:
+                try:
+                    # Get corner points in ROI-local coordinates, convert to frame-global
+                    tl = shi_tomasi_result.get('tl')
+                    bl = shi_tomasi_result.get('bl')
+                    br = shi_tomasi_result.get('br')
+                    tr = shi_tomasi_result.get('tr')
+                    
+                    if all(p is not None for p in [tl, bl, br, tr]):
+                        # Convert ROI-local to frame-global coordinates
+                        pnp_img = np.array([
+                            [x1 + tl[0], y1 + tl[1]],
+                            [x1 + bl[0], y1 + bl[1]],
+                            [x1 + br[0], y1 + br[1]],
+                            [x1 + tr[0], y1 + tr[1]]
+                        ], dtype=np.float32)
+                        
+                        # Debug: print corner coordinates
+                        print(f"\n  PnP corners (frame coords): TL={pnp_img[0]}, BR={pnp_img[2]}")
+                        print(f"  ROI: x1={x1}, y1={y1}, size={x2-x1}x{y2-y1}")
+                        print(f"  ROI-local corners: tl={tl}, br={br}")
+                        
+                        # Get camera matrix (for full frame resolution)
+                        camera_matrix = get_camera_matrix(width, height)
+                        # Fisheye distortion coefficients (k1, k2, k3, k4)
+                        fisheye_dist_coeffs = np.zeros((4, 1), dtype=np.float64)
+                        
+                        print(f"  Camera matrix: f={camera_matrix[0,0]:.0f}, cx={camera_matrix[0,2]:.0f}, cy={camera_matrix[1,2]:.0f}")
+                        
+                        # Use fisheye solvePnP - this gave best results (17-27m distances)
+                        obj_pts = TARGET_OBJECT_POINTS.reshape(-1, 1, 3).astype(np.float64)
+                        img_pts = pnp_img.reshape(-1, 1, 2).astype(np.float64)
+                        
+                        retval, rvec, tvec = cv2.fisheye.solvePnP(
+                            obj_pts,
+                            img_pts,
+                            camera_matrix.astype(np.float64),
+                            fisheye_dist_coeffs
+                        )
+                        
+                        if retval:
+                            print(f"  Fisheye PnP tvec: {tvec.flatten()}")
+                            print(f"  Fisheye PnP distance: {np.linalg.norm(tvec):.2f}m")
+                            
+                            R_target_to_cam, _ = cv2.Rodrigues(rvec)
+
+                            target_up = np.array([0, 0, 1], dtype="float32")
+                            grav_vector_computed = -np.dot(R_target_to_cam, target_up)
+                            pose_result = {
+                                'rvec': rvec,
+                                'tvec': tvec,
+                                'distance': np.linalg.norm(tvec),
+                                'grav_vector_computed': grav_vector_computed.tolist(),
+                                'corners': pnp_img  # Store the corner pixels for debugging
+                            }
+
+
+                            
+                except Exception as e:
+                    print(f"PnP failed for ROI {i}: {e}")
+
+
+
+
+
+
 
             # Store ROI data
             roi_data_list.append({
@@ -185,11 +314,20 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
                 'has_valid_pattern': has_valid_pattern,
                 'has_4vertex': has_4vertex,
                 'passed': passed,
-                'rejection_reason': rejection_reason
+                'rejection_reason': rejection_reason,
+                'pose_result': pose_result 
             })
 
             if passed:
                 total_rois_passed += 1
+                
+                # Collect PnP data if available
+                if pose_result is not None and pose_result.get('tvec') is not None:
+                    frame_pnp_data.append({
+                        'detection_index': i,
+                        'tvec': pose_result['tvec'].flatten().tolist(),
+                        'distance': float(pose_result['distance'])
+                    })
 
                 # Collect refined detections
                 for rd in result['detections']:
@@ -223,7 +361,19 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
                         "center_x": mid_x_full,
                         "center_y": mid_y_full
                     }
+                    
+                    # Add PnP pose data if available
+                    if pose_result is not None and pose_result.get('tvec') is not None:
+                        full_det["pnp_tvec"] = pose_result['tvec'].flatten().tolist()
+                        full_det["pnp_distance"] = float(pose_result['distance'])
+                        # Also store the corner pixels used for PnP
+                        pnp_corners = pose_result.get('corners')
+                        if pnp_corners is not None:
+                            full_det["pnp_corners"] = pnp_corners.tolist()
+                    
                     frame_refined_detections.append(full_det)
+
+
 
         if not roi_data_list:
             continue
@@ -237,24 +387,69 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
         else:
             print(f"\n  >> {len(roi_data_list)} ROI(s) - ALL REJECTED")
 
+        # Add YOLO detections to refined detections
+        for yolo_det in yolo_detections:
+            x1, y1, x2, y2 = [int(v) for v in yolo_det['bbox']]
+            w, h = x2 - x1, y2 - y1
+            center_x = (x1 + x2) // 2
+            center_y = (y1 + y2) // 2
+            
+            # Use keypoint as center if available
+            kp = yolo_det.get('keypoint')
+            if kp is not None and kp[2] > 0.5:  # visibility > 0.5
+                center_x = int(kp[0])
+                center_y = int(kp[1])
+            
+            yolo_full_det = {
+                "x": x1,
+                "y": y1,
+                "w": w,
+                "h": h,
+                "area": w * h,
+                "vertices": -1,  # Mark as YOLO detection
+                "circularity": 0,
+                "aspect_ratio": round(w / h if h > 0 else 0, 3),
+                "extent": 0,
+                "solidity": 0,
+                "center_x": center_x,
+                "center_y": center_y,
+                "detection_method": "yolo",
+                "yolo_confidence": yolo_det['confidence']
+            }
+            
+            # Add keypoint data
+            if kp is not None:
+                yolo_full_det["yolo_keypoint"] = {
+                    "x": kp[0],
+                    "y": kp[1],
+                    "visibility": kp[2]
+                }
+            
+            frame_refined_detections.append(yolo_full_det)
+
         if frame_refined_detections:
             refined_detections.append({
                 "frame_number": frame_number,
                 "detections": frame_refined_detections
             })
+        
+        # Store PnP data for this frame if any valid poses
+        if frame_pnp_data:
+            pnp_data_all[frame_number] = frame_pnp_data
 
         # Visualization
         if show_viz:
             _show_second_pass_visualization(
                 frame, roi_data_list, frame_refined_detections,
-                frame_number, frame_idx, len(all_detections), len(detections)
+                frame_number, frame_idx, len(all_detections), len(detections),
+                yolo_detections=yolo_detections
             )
 
             # Handle keyboard input
             quit_requested = _handle_second_pass_keyboard(
                 roi_data_list, refined_detections, output_path,
-                frame_number, frame_idx, len(all_detections), num_detections,
-                frame, frame_refined_detections
+                frame_number, frame_idx, len(all_detections), len(detections),
+                frame, frame_refined_detections, yolo_detections
             )
             if quit_requested:
                 break
@@ -280,14 +475,21 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
         }, f, indent=2)
     
     print(f"Refined detections saved to: {output_path}")
+    print(f"(PnP pose data embedded in detections)")
     print("=" * 50)
 
     return refined_detections
 
 
 def _show_second_pass_visualization(frame, roi_data_list, refined_detections,
-                                    frame_number, frame_idx, total_frames, num_detections):
+                                    frame_number, frame_idx, total_frames, num_detections,
+                                    yolo_detections=None):
     """Show visualization windows for second pass."""
+    if yolo_detections is None:
+        yolo_detections = []
+    # Keep a clean copy before any drawing for analysis
+    frame_clean = frame.copy()
+    
     for roi_data in roi_data_list:
         i = roi_data['index']
         roi = roi_data['roi']
@@ -343,10 +545,15 @@ def _show_second_pass_visualization(frame, roi_data_list, refined_detections,
     for rd in refined_detections:
         draw_refined_detection(frame, rd)
 
+    # Draw YOLO detections on main frame
+    if yolo_detections:
+        frame = draw_yolo_detections(frame, yolo_detections)
+
     # Add info overlay
+    yolo_count = len(yolo_detections) if yolo_detections else 0
     cv2.putText(frame, f"Frame: {frame_number} ({frame_idx+1}/{total_frames}) | "
-               f"Original: {num_detections} | Refined: {len(refined_detections)}",
-               (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 255, 0), 2)
+               f"Original: {num_detections} | Refined: {len(refined_detections)} | YOLO: {yolo_count}",
+               (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 2)
 
     show_image('Full Frame', frame)
 
@@ -391,10 +598,14 @@ def _update_combined_display(roi_data):
     show_image(f'ROI {i+1}', combined)
 
 
+
 def _handle_second_pass_keyboard(roi_data_list, refined_detections, output_path,
                                     frame_number=None, frame_idx=None, total_frames=None, 
-                                    num_detections=None, frame=None, frame_refined_detections=None):
+                                    num_detections=None, frame=None, frame_refined_detections=None,
+                                    yolo_detections=None):
     """Handle keyboard input for second pass. Returns True if quit requested."""
+    if yolo_detections is None:
+        yolo_detections = []
     scroll_step = 50
     reset_redraw()
 
@@ -411,12 +622,19 @@ def _handle_second_pass_keyboard(roi_data_list, refined_detections, output_path,
             
             if frame is not None:
                 frame_copy = frame.copy()
+                
+                # Draw YOLO detections first
+                if yolo_detections:
+                    frame_copy = draw_yolo_detections(frame_copy, yolo_detections)
+                
+                # Then draw refined detections on top
                 for rd_det in frame_refined_detections or []:
                     draw_refined_detection(frame_copy, rd_det)
                 
+                yolo_count = len(yolo_detections) if yolo_detections else 0
                 cv2.putText(frame_copy, f"Frame: {frame_number} ({frame_idx+1}/{total_frames}) | "
-                           f"Original: {num_detections} | Refined: {len(frame_refined_detections or [])}",
-                           (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 255, 0), 2)
+                           f"Original: {num_detections} | Refined: {len(frame_refined_detections or [])} | YOLO: {yolo_count}",
+                           (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 2)
                 show_image('Full Frame', frame_copy)
             
             reset_redraw()

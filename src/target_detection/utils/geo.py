@@ -9,7 +9,145 @@ FRAME_W = 5312  # From VRES
 FRAME_H = 2988  # From VRES
 Z_FOV_DEG = 123.6457  # From ZFOV
 # From POLY: r = P0 + P1*theta + P2*theta^2 ...
+# This describes the fisheye projection: normalized_radius = polynomial(theta)
 POLY_COEFFS = [0.0000, 1.8151, 0.1059, -0.6547, 0.3502]
+
+# Target dimensions (meters)
+TARGET_SIZE_M = 0.6096  # 2 feet = 60.96cm
+
+# 3D object points for target corners (in meters, Z=0 plane)
+# Order: TL, BL, BR, TR (counter-clockwise from top-left)
+TARGET_OBJECT_POINTS = np.array([
+    [0, 0, 0],                    # Top-left
+    [0, TARGET_SIZE_M, 0],        # Bottom-left  
+    [TARGET_SIZE_M, TARGET_SIZE_M, 0],  # Bottom-right
+    [TARGET_SIZE_M, 0, 0]         # Top-right
+], dtype=np.float32)
+
+
+def undistort_fisheye_point(u, v, frame_w=FRAME_W, frame_h=FRAME_H, poly_coeffs=POLY_COEFFS):
+    """
+    Undistort a fisheye image point to pinhole projection.
+    
+    The GoPro POLY model: r_normalized = P0 + P1*theta + P2*theta^2 + ...
+    where r_normalized is pixel distance from center / half_diagonal
+    and theta is angle from optical axis in radians.
+    
+    We need to invert this: given r_normalized, find theta, then compute
+    where a pinhole camera would see this point.
+    
+    Args:
+        u, v: Pixel coordinates in fisheye image
+        frame_w, frame_h: Frame dimensions
+        poly_coeffs: POLY coefficients [P0, P1, P2, P3, P4]
+        
+    Returns:
+        (u_undist, v_undist): Undistorted coordinates for pinhole model
+    """
+    cx, cy = frame_w / 2.0, frame_h / 2.0
+    dx = u - cx
+    dy = v - cy
+    
+    # Normalized radius (relative to half-diagonal)
+    diag_half = np.sqrt(frame_w**2 + frame_h**2) / 2.0
+    r_norm = np.sqrt(dx**2 + dy**2) / diag_half
+    
+    if r_norm < 1e-6:
+        return u, v  # Center point, no distortion
+    
+    # Direction in image plane
+    phi = np.arctan2(dy, dx)
+    
+    # Invert POLY: find theta from r_norm
+    # r_norm = P0 + P1*theta + P2*theta^2 + P3*theta^3 + P4*theta^4
+    # Use Newton's method to find theta
+    P = poly_coeffs
+    theta = r_norm / P[1] if P[1] != 0 else r_norm  # Initial guess
+    
+    for _ in range(10):  # Newton iterations
+        # Compute r(theta) and r'(theta)
+        r_theta = P[0] + P[1]*theta + P[2]*theta**2 + P[3]*theta**3 + P[4]*theta**4
+        r_prime = P[1] + 2*P[2]*theta + 3*P[3]*theta**2 + 4*P[4]*theta**3
+        
+        if abs(r_prime) < 1e-10:
+            break
+        
+        theta = theta - (r_theta - r_norm) / r_prime
+        theta = max(0, min(theta, np.pi/2))  # Clamp to valid range
+    
+    # For pinhole camera: r_pinhole = f * tan(theta)
+    # Using normalized focal length = 1 for simplicity
+    r_pinhole_norm = np.tan(theta)
+    
+    # Scale back to pixel coordinates
+    # The pinhole focal length in normalized terms
+    fov_rad = np.radians(Z_FOV_DEG)
+    # At max angle (half diagonal FOV), r_norm = 1 and theta = FOV/2
+    # So pinhole scale factor relates tan(FOV/2) to r_norm=1
+    pinhole_scale = 1.0 / np.tan(fov_rad / 2)
+    
+    r_undist = r_pinhole_norm * pinhole_scale * diag_half
+    
+    u_undist = cx + r_undist * np.cos(phi)
+    v_undist = cy + r_undist * np.sin(phi)
+    
+    return u_undist, v_undist
+
+
+def undistort_points_fisheye(points):
+    """
+    Undistort an array of fisheye points.
+    
+    Args:
+        points: Array of shape (N, 2) with pixel coordinates
+        
+    Returns:
+        Array of shape (N, 2) with undistorted coordinates
+    """
+    undistorted = np.zeros_like(points)
+    for i, (u, v) in enumerate(points):
+        undistorted[i] = undistort_fisheye_point(u, v)
+    return undistorted
+
+
+def get_camera_matrix(frame_w=FRAME_W, frame_h=FRAME_H, fov_deg=Z_FOV_DEG):
+    """
+    Compute camera intrinsic matrix from FOV and frame dimensions.
+    
+    NOTE: For fisheye lenses (like GoPro Max with 123° FOV), the standard
+    pinhole camera model doesn't work well. The focal length computed here
+    is only valid for rectilinear lenses. For fisheye, use calibrated values.
+    
+    Args:
+        frame_w: Frame width in pixels
+        frame_h: Frame height in pixels
+        fov_deg: Diagonal field of view in degrees
+        
+    Returns:
+        3x3 camera intrinsic matrix
+    """
+    # Compute diagonal in pixels
+    diag_pixels = np.sqrt(frame_w**2 + frame_h**2)
+    
+    # Focal length from FOV: f = (diag/2) / tan(fov/2)
+    # For 123.6° diagonal FOV: f = 3048 / tan(61.8°) ≈ 1630px
+    fov_rad = np.radians(fov_deg)
+    focal_length = (diag_pixels / 2) / np.tan(fov_rad / 2)
+    
+    # Principal point at center
+    cx = frame_w / 2
+    cy = frame_h / 2
+    
+    # Intrinsic matrix
+    camera_matrix = np.array([
+        [focal_length, 0, cx],
+        [0, focal_length, cy],
+        [0, 0, 1]
+    ], dtype=np.float32)
+    
+    return camera_matrix
+
+
 
 
 def get_angle_from_pixel(u, v):
@@ -126,6 +264,65 @@ def get_vector_for_belly_mount(pixel_x, pixel_y, drone_heading):
     return world_vec
 
 
+def get_pnp_world_vector(tvec, drone_heading):
+    """
+    Convert PnP translation vector to world (NED) coordinates.
+    
+    Applies the same mount and heading transformations as get_vector_for_belly_mount.
+    
+    Args:
+        tvec: Translation vector from solvePnP (3x1 or 1x3 numpy array)
+                In camera frame: X=right, Y=down, Z=forward (out of lens)
+        drone_heading: Compass heading in degrees (0=North, 90=East)
+        
+    Returns:
+        dict with:
+            - 'world_vector': Unit vector in NED world frame pointing to target
+            - 'distance': Distance to target in meters
+            - 'body_vector': Unit vector in body frame
+    """
+    # Flatten tvec if needed
+    tvec = np.array(tvec).flatten()
+    
+    # Distance is magnitude of translation vector
+    distance = np.linalg.norm(tvec)
+    
+    # Normalize to get unit vector in camera frame
+    if distance > 0:
+        cam_vec = tvec / distance
+    else:
+        cam_vec = np.array([0, 0, 1])
+    
+    # --- Mount Transform: Camera frame to Body frame ---
+    # Same 180° rotation around Z axis as get_vector_for_belly_mount:
+    # - Camera +X (right in image) → Body -X (tail)
+    # - Camera +Y (down in image) → Body -Y (left wing)
+    # - Camera +Z (out of lens) → Body +Z (down)
+    body_vec = np.array([
+        -cam_vec[0],
+        -cam_vec[1],
+        cam_vec[2]
+    ])
+    
+    # --- Heading Transform: Body frame to NED World frame ---
+    # Rotate around Z by heading angle (0=North, 90=East)
+    heading_rad = np.radians(drone_heading)
+    cos_h = np.cos(heading_rad)
+    sin_h = np.sin(heading_rad)
+    
+    world_vec = np.array([
+        cos_h * body_vec[0] - sin_h * body_vec[1],  # North
+        sin_h * body_vec[0] + cos_h * body_vec[1],  # East
+        body_vec[2]                                   # Down
+    ])
+    
+    return {
+        'world_vector': world_vec,
+        'distance': distance,
+        'body_vector': body_vec
+    }
+
+
 def test_vector_directions():
     """
     Test function to verify vector directions are correct.
@@ -233,11 +430,29 @@ def calculate_pitch_roll_from_gravity(grav_x, grav_y, grav_z):
 
 
 def undistort_pts():
-    with open('refined_detections.json', 'r') as file:
+    """
+    Calculate world vectors for all detections and save to vectors.json.
+    
+    Reads refined_detections.json which includes embedded PnP pose data.
+    """
+    from pathlib import Path
+    
+    # Find project root (go up from utils -> target_detection -> src -> project root)
+    script_dir = Path(__file__).parent
+    project_root = script_dir.parent.parent.parent
+    output_dir = project_root / "output"
+    
+    refined_path = output_dir / "refined_detections.json"
+    telemetry_path = project_root / "data" / "telemetry" / "c1a3188d-6d47-46c9-a32d-03b61d8feac9_telemetry.json"
+    vectors_output = output_dir / "vectors.json"
+    
+    print(f"Reading from: {refined_path}")
+    with open(refined_path, 'r') as file:
         vision_data = json.load(file)['detections']
 
-    with open('c1a3188d-6d47-46c9-a32d-03b61d8feac9_telemetry.json', 'r') as file:
+    with open(telemetry_path, 'r') as file:
         telemetry_data = json.load(file)['computed_telemetry']
+
 
     # Build lookup dict: frame_number -> telemetry entry (exact matches only)
     telemetry_by_frame = {entry['frame_number']: entry for entry in telemetry_data}
@@ -279,7 +494,7 @@ def undistort_pts():
         # Calculate pitch and roll from gravity vector
         pitch, bank_angle = calculate_pitch_roll_from_gravity(grav_x, grav_y, grav_z)
 
-        for detection in frame_detections:
+        for det_idx, detection in enumerate(frame_detections):
             x, y = detection['center_x'], detection['center_y']
             target_area = detection['area']
             target_vertices = detection['vertices']
@@ -291,8 +506,10 @@ def undistort_pts():
             print(frame_number)
             # Pass pixel coordinates directly
             vector = get_vector_for_belly_mount(x, y, heading)
-            vectors[len(vectors)] = {
+            
+            entry = {
                 'frame_number': frame_number,
+                'detection_index': det_idx,
                 'latitude': lat,
                 'longitude': lon,
                 'altitude': alt,
@@ -311,10 +528,23 @@ def undistort_pts():
                 'pitch': pitch,
                 'bank_angle': bank_angle,
             }
+            
+            # Add PnP-based vector if available (embedded in detection)
+            tvec = detection.get('pnp_tvec')
+            if tvec is not None:
+                pnp_result = get_pnp_world_vector(tvec, heading)
+                entry['pnp_vector_x'] = float(pnp_result['world_vector'][0])
+                entry['pnp_vector_y'] = float(pnp_result['world_vector'][1])
+                entry['pnp_vector_z'] = float(pnp_result['world_vector'][2])
+                entry['pnp_distance'] = detection.get('pnp_distance', float(pnp_result['distance']))
+            
+            vectors[len(vectors)] = entry
 
     print(f"\nProcessed {len(vectors)} detections, skipped {skipped_count} frames (not GPS)")
-    with open('vectors.json', 'w') as file:
+    with open(vectors_output, 'w') as file:
         json.dump(vectors, file)
+    print(f"Saved to: {vectors_output}")
+
 
 
 if __name__ == "__main__":
@@ -322,5 +552,5 @@ if __name__ == "__main__":
     pan, tilt = get_angle_from_pixel(4000, 1000)
     print(f"Target is {pan:.2f}° Right and {tilt:.2f}° Up")
     
-    # Run undistort
+    # Run undistort - PnP data is now embedded in refined_detections.json
     undistort_pts()

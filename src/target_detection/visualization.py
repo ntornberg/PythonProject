@@ -388,21 +388,23 @@ def create_metrics_panel(roi_data, detections, panel_width=300):
     return metrics_panel[:actual_height, :]
 
 
-def draw_first_pass_overlay(display, frame_number, frames_processed, num_detections):
+def draw_first_pass_overlay(display, frame_number, frames_processed, num_detections, yolo_count=0):
     """Draw info overlay on first pass frame.
     
     Args:
         display: Image to draw on
         frame_number: Current GPS frame number
         frames_processed: Total frames processed so far
-        num_detections: Number of detections in this frame
+        num_detections: Number of classical detections in this frame
+        yolo_count: Number of YOLO detections in this frame
         
     Returns:
         Modified display image
     """
-    cv2.putText(display, 
-               f"GPS Frame: {frame_number} | Processed: {frames_processed} | Detections: {num_detections}",
-               (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+    text = f"GPS Frame: {frame_number} | Processed: {frames_processed} | Classical: {num_detections}"
+    if yolo_count > 0:
+        text += f" | YOLO: {yolo_count}"
+    cv2.putText(display, text, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
     return display
 
 

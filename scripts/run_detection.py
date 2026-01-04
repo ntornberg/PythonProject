@@ -28,6 +28,7 @@ def main():
     """Run the detection pipeline based on RUN_MODE setting."""
     print(f"Run mode: {RUN_MODE}")
 
+
     if RUN_MODE == 'first':
         run_first_pass()
     elif RUN_MODE == 'second':
