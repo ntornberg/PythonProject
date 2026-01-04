@@ -215,16 +215,6 @@ def postprocess_detections(
     # Output shape: (1, 8400, 8) or similar - transpose to (1, 8, 8400)
     output = outputs[0].squeeze()
     
-    # Handle different output shapes
-    #if len(output.shape) == 3:
-    #    if output.shape[1] > output.shape[2]:
-            # Shape is (1, 8400, 8) -> transpose to (1, 8, 8400)
-    #        output = np.transpose(output, (0, 2, 1))
-    #    # Now shape is (1, 8, 8400)
-    #    output = output[0]  # (8, 8400)
-    #elif len(output.shape) == 2:
-    #    if output.shape[0] > output.shape[1]:
-    #        output = output.T  # Transpose to (features, detections)
     if output.shape[0] < output.shape[1]:
         output = output.T
     
