@@ -395,6 +395,10 @@ def process_frame_second_pass(frame, params):
         epsilon = 0.02 * cv2.arcLength(hull, True)
         approx = cv2.approxPolyDP(hull, epsilon, True)
 
+        # Only process convex hulls with 4 vertices
+        if len(approx) != 4:
+            continue
+
         # Check for parallel edges
         parallel_tolerance = params.get('parallel_tolerance', 15)
         has_parallel = has_parallel_edges(approx, parallel_tolerance)
