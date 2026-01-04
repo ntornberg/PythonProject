@@ -26,7 +26,7 @@ REFINED_PATH = OUTPUT_DIR / "refined_detections.json"
 
 # ============== RUN MODE ==============
 # Options: 'first', 'second', 'both'
-RUN_MODE = 'first'
+RUN_MODE = 'second'
 
 # ============== PREVIEW MODE ==============
 # Set to False to skip all preview windows and debug displays for faster processing
@@ -51,3 +51,18 @@ FIRST_PASS_START_TIME = 2 * 60 + 30  # Start at 2:30 (seconds)
 # X-pattern validation thresholds
 PARALLEL_THRESHOLD_DEG = 5  # Max angle diff for parallel sides
 DIAGONAL_MID_THRESHOLD_PX = 15  # Max distance from diagonal intersection to midpoint
+
+# ============== YOLO DETECTION ==============
+# Enable YOLO-based detection in second pass
+USE_YOLO_DETECTION = True
+
+# Path to trained YOLO-Pose model
+YOLO_MODEL_PATH = PROJECT_ROOT / "scripts" / "yolo_model" / "run012-20260103T035957Z-3-001" / "run012" / "weights" / "best.pt"
+YOLO_ONNX_PATH = PROJECT_ROOT / "scripts" / "yolo_model" / "run012-20260103T035957Z-3-001" / "run012" / "weights" / "best.onnx"
+
+# Slicing parameters for high-resolution inference
+YOLO_SLICE_SIZE = 1280  # Tile size (matches training imgsz)
+YOLO_SLICE_OVERLAP = 0.0  # No overlap needed for single pass
+YOLO_CONFIDENCE = 0.25  # Confidence threshold for detections
+YOLO_IOU_THRESHOLD = 0.5  # IoU threshold for NMS merging
+

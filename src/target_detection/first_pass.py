@@ -1,272 +1,474 @@
 """
-First pass detection - scan video at reduced resolution to find candidates.
+First pass detection - YOLO-only scan of video frames.
 
 Uses streaming mode with PyAV for efficient sequential decoding.
+Only uses YOLO slicing detection, no classical geometry detection.
 """
 
 import json
 import cv2
+import numpy as np
 import av
 import time
+import threading
+from queue import Queue
+from typing import List, Dict, Optional, Any
 
-from .config import (
-    VIDEO_PATH, TELEMETRY_PATH, DETECTIONS_PATH,
-    PREVIEW_MODE, DEFAULT_FIRST_PASS_PARAMS,
-    FIRST_PASS_SCALE, FIRST_PASS_FRAME_SKIP, FIRST_PASS_START_TIME
-)
-from .telemetry import load_valid_gps_frames
-from .utils.video import get_video_info
-from .utils.detection import (
-    process_frame, draw_detections, 
-    get_params_from_trackbars, create_trackbars, show_all_visualizations
-)
-from .visualization import (
-    draw_first_pass_overlay, draw_detection_info_box,
-    show_image, get_display_scale, set_display_scale,
-    check_redraw, reset_redraw
-)
-
-# Line profiler decorator - no-op if not running under kernprof
+# Line profiler decorator (no-op if not profiling)
 try:
     profile
 except NameError:
-    def profile(func):
-        return func
+    def profile(func): return func
+
+from .config import (
+    VIDEO_PATH, TELEMETRY_PATH, DETECTIONS_PATH,
+    PREVIEW_MODE, FIRST_PASS_FRAME_SKIP, FIRST_PASS_START_TIME
+)
+from .telemetry import load_valid_gps_frames
+from .utils.video import get_video_info
+from .visualization import (
+    draw_first_pass_overlay, show_image, reset_redraw
+)
+from .yolo_detector import (
+    is_yolo_available, load_yolo_model, run_sliced_inference, draw_yolo_detections
+)
+from .template_tracker import TemplateTracker
 
 
-@profile
+class FirstPassDetector:
+    """YOLO-based first pass detector with optical flow tracking."""
+    
+    def __init__(
+        self, 
+        video_path: Optional[str] = None,
+        telemetry_path: Optional[str] = None,
+        output_path: Optional[str] = None,
+        preview_mode: bool = PREVIEW_MODE,
+        frame_skip: int = FIRST_PASS_FRAME_SKIP,
+        start_time: float = FIRST_PASS_START_TIME
+    ):
+        """Initialize the first pass detector.
+        
+        Args:
+            video_path: Path to video file
+            telemetry_path: Path to telemetry JSON
+            output_path: Path to save detections
+            preview_mode: Whether to show preview windows
+            frame_skip: Process every Nth GPS frame
+            start_time: Start time in seconds
+        """
+        self.video_path = video_path or str(VIDEO_PATH)
+        self.telemetry_path = telemetry_path or str(TELEMETRY_PATH)
+        self.output_path = output_path or str(DETECTIONS_PATH)
+        self.preview_mode = preview_mode
+        self.frame_skip = frame_skip
+        self.start_time = start_time
+        
+        # Template matching tracker
+        self.tracker = TemplateTracker(
+            search_margin=150,  # Search 150px around last position
+            min_confidence=0.4,  # Lower threshold for matching
+            max_frames_lost=15   # Keep tracks for 15 frames if lost
+        )
+        self.state = "SEARCH"
+        self.search_frame = 0
+        
+        # Will be populated during run
+        self.yolo_model = None
+        self.video_info = None
+        self.gps_frames_to_process = []
+        self.all_detections = []
+        
+    def _load_gps_frames(self) -> List[int]:
+        """Load and filter GPS frames from telemetry."""
+        valid_gps_frames = load_valid_gps_frames(self.telemetry_path)
+        gps_frames_sorted = sorted(valid_gps_frames)
+        print(f"Loaded {len(gps_frames_sorted)} GPS frames from telemetry")
+        
+        # Get video info
+        self.video_info = get_video_info(self.video_path)
+        fps = self.video_info['fps']
+        if fps == 0:
+            fps = 30
+        
+        # Calculate start frame
+        start_frame = int(self.start_time * fps)
+        
+        # Build list of GPS frames to process
+        gps_frames_after_start = [f for f in gps_frames_sorted if f >= start_frame]
+        gps_frames_to_process = gps_frames_after_start[::self.frame_skip]
+        
+        print(f"GPS frames after start time: {len(gps_frames_after_start)}")
+        print(f"GPS frames to process (with skip={self.frame_skip}): {len(gps_frames_to_process)}")
+        print(f"Video: {self.video_info['width']}x{self.video_info['height']}")
+        
+        return gps_frames_to_process
+    
+    @profile
+    def _load_yolo_model(self) -> bool:
+        """Load YOLO model for detection.
+        
+        Returns:
+            True if model loaded successfully, False otherwise
+        """
+        if not is_yolo_available():
+            print("ERROR: YOLO detection not available. Cannot run first pass.")
+            return False
+        
+        self.yolo_model = load_yolo_model()
+        if not self.yolo_model:
+            print("ERROR: YOLO model failed to load. Cannot run first pass.")
+            return False
+        
+        print("YOLO slicing detection ENABLED")
+        return True
+    
+    @profile
+    def _process_frame(self, frame, current_idx: int) -> tuple[list[Any], list[dict]]:
+        """Process a single frame with YOLO detection.
+        
+        Args:
+            frame: BGR frame from video
+            current_idx: Frame index
+            
+        Returns:
+            List of detection dictionaries
+        """
+        yolo_detections = run_sliced_inference(frame, model=self.yolo_model, verbose=False)
+        
+        # Convert YOLO detections to standard format
+        frame_detections = []
+        for yolo_det in yolo_detections:
+            x1, y1, x2, y2 = yolo_det['bbox']
+            w = x2 - x1
+            h = y2 - y1
+            det = {
+                "x": int(x1),
+                "y": int(y1),
+                "w": int(w),
+                "h": int(h),
+                "area": int(w * h),
+                "vertices": 4,
+                "detection_method": "yolo",
+                "yolo_confidence": yolo_det['confidence']
+            }
+            if yolo_det.get('keypoint'):
+                det["yolo_keypoint"] = {
+                    "x": yolo_det['keypoint'][0],
+                    "y": yolo_det['keypoint'][1],
+                    "visibility": yolo_det['keypoint'][2]
+                }
+            frame_detections.append(det)
+        
+        return frame_detections, yolo_detections
+    
+    @profile
+    def _visualize(self, frame, current_idx: int, frames_decoded: int, 
+                    tracked_detections: List[Dict], yolo_detections: List[Dict]) -> bool:
+        """Show preview visualization.
+        
+        Args:
+            frame: BGR frame
+            current_idx: Current frame index
+            frames_decoded: Total frames decoded
+            tracked_detections: Confirmed ByteTrack detections
+            yolo_detections: Raw YOLO detections for drawing
+            
+        Returns:
+            True to quit, False to continue
+        """
+        display = frame.copy()
+        
+        # Draw raw YOLO detections in yellow (background)
+        if yolo_detections:
+            display = draw_yolo_detections(display, yolo_detections)
+        
+        # Draw template-tracked targets in green
+        for det in tracked_detections:
+            x, y, w, h = det['x'], det['y'], det['w'], det['h']
+            track_id = det.get('track_id', 0)
+            confidence = det.get('confidence', 1.0)
+            
+            # Color based on confidence (green = high, yellow = low)
+            if confidence >= 0.6:
+                color = (0, 255, 0)  # Green
+            elif confidence >= 0.4:
+                color = (0, 255, 255)  # Yellow
+            else:
+                color = (0, 165, 255)  # Orange
+            
+            # Draw box
+            cv2.rectangle(display, (x, y), (x + w, y + h), color, 3)
+            
+            # Draw track ID and confidence
+            label = f"ID:{track_id} ({confidence:.2f})"
+            cv2.putText(display, label, (x, y - 10),
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
+            
+            # Draw center point
+            cx, cy = x + w//2, y + h//2
+            cv2.circle(display, (cx, cy), 5, color, -1)
+        
+        # Add state indicator
+        num_tracks = len(tracked_detections)
+        state_text = f"Template Tracking: {num_tracks} targets | State: {self.state}"
+        cv2.putText(display, state_text, (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+        
+        # Draw overlay
+        draw_first_pass_overlay(display, current_idx, frames_decoded, 0, num_tracks)
+        
+        show_image('Detection Feed', display)
+        reset_redraw()
+
+        key = cv2.waitKey(1) & 0xFF
+        
+        # Handle pause
+        if key == ord('p'):
+            print("\nPaused. Press 'p' to resume, 'q' to quit.")
+            while True:
+                pause_key = cv2.waitKey(30) & 0xFF
+                if pause_key == ord('p'):
+                    print("Resuming...")
+                    return False  # Continue
+                elif pause_key == ord('q'):
+                    return True  # Quit
+                # Allow zoom/pan while paused
+                from .visualization import check_redraw
+                if check_redraw():
+                    show_image('Detection Feed', display)
+                    reset_redraw()
+        
+        return key == ord('q')
+    
+    @profile
+    def run(self) -> List[Dict]:
+        """Run first pass detection on video.
+        
+        Returns:
+            List of detection dictionaries, one per frame with detections
+        """
+        start_time = time.time()
+        self.all_detections = []
+        
+        # Load GPS frames
+        self.gps_frames_to_process = self._load_gps_frames()
+        if not self.gps_frames_to_process:
+            print("No GPS frames to process")
+            return self.all_detections
+        
+        # Print mode
+        mode_str = "YOLO-only" if not self.preview_mode else "YOLO-only + Preview"
+        print(f"=== FIRST PASS ({mode_str}) ===")
+        print(f"Decoding all frames sequentially, saving only GPS frames (every {self.frame_skip}th)")
+        
+        # Load YOLO model
+        if not self._load_yolo_model():
+            return self.all_detections
+        
+        # Convert GPS frames to set for O(1) lookup
+        gps_frames_set = set(self.gps_frames_to_process)
+        
+        # Open video for streaming
+        container = av.open(self.video_path)
+        stream = container.streams.video[0]
+        stream.thread_type = "AUTO"
+        stream.thread_count = 0
+        
+        fps = self.video_info['fps']
+        
+        # Seek to start frame
+        start_frame = int(self.start_time * fps)
+        if start_frame > 0:
+            target_timestamp = int(start_frame / fps / stream.time_base)
+            container.seek(target_timestamp, stream=stream, backward=True, any_frame=False)
+            print(f"Seeked to start frame ~{start_frame}")
+        
+        frames_decoded = 0
+        frames_with_gps = 0
+        max_frame = max(self.gps_frames_to_process)
+        
+        # Processing scale - decode at reduced resolution for speed
+        scale_factor = 0.24097
+        proc_w = int(self.video_info['width'] * scale_factor)
+        proc_h = int(self.video_info['height'] * scale_factor)
+        print(f"\nDecoding at {proc_w}x{proc_h} (0.25x) for speed, saving {len(self.gps_frames_to_process)} GPS frames...")
+        
+        # Async decode buffer
+        frame_queue = Queue(maxsize=60)  # Buffer 30 frames
+        decode_done = threading.Event()
+        
+        @profile
+        def decode_worker():
+            """Background thread: Decode ONLY to BGR (fastest path)."""
+            try:
+                for decoded_frame in container.decode(video=0):
+                    frame_idx = int(decoded_frame.pts * stream.time_base * fps)
+                    if frame_idx > max_frame:
+                        break
+                    # OPTIMIZATION: Decode ONCE to BGR only.
+                    # Skip gray8 reformat entirely (saves ~32s).
+                    # Convert to gray in main loop with cv2 (much faster).
+                    bgr = decoded_frame.reformat(
+                        width=proc_w, 
+                        height=proc_h, 
+                        format='bgr24'
+                    ).to_ndarray()
+                    frame_queue.put((frame_idx, bgr))
+            finally:
+                decode_done.set()
+                frame_queue.put(None)  # Sentinel to signal end
+        
+        # Start decoder thread
+        decoder = threading.Thread(target=decode_worker, daemon=True)
+        decoder.start()
+        
+        # Main processing loop - consume from queue
+        while True:
+            item = frame_queue.get()
+            if item is None:
+                break
+                
+            current_idx, frame = item
+            # Convert to grayscale with OpenCV (instant, SIMD-optimized)
+            frame_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            frames_decoded += 1
+            
+            frame_detections = []
+            yolo_detections = []
+            tracked_detections = []
+            
+            if self.state == "SEARCH":
+                # Run YOLO to find targets
+                if frames_decoded == 1 or current_idx - self.search_frame >= 60:
+                    frame_detections, yolo_detections = self._process_frame(frame, current_idx)
+                    self.search_frame = current_idx
+                    
+                    if frame_detections:
+                        # Create templates from YOLO detections
+                        self.tracker.create_tracks(frame_gray, frame_detections)
+                        self.state = "TRACKING"
+                        print(f"\n[YOLO] Frame {current_idx}: Found {len(frame_detections)} targets, created templates")
+                        
+            elif self.state == "TRACKING":
+                # Update templates using template matching
+                active_tracks = self.tracker.update(frame_gray)
+                
+                # Force re-search every 60 frames to correct drift
+                if current_idx - self.search_frame >= 60:
+                    self.state = "SEARCH"
+                    print(f"\n[TRACK] Frame {current_idx}: Forcing re-search")
+                elif not active_tracks:
+                    self.state = "SEARCH"
+                    print(f"\n[TRACK] Frame {current_idx}: Lost all tracks, switching to SEARCH")
+            
+            # Build tracked detections from active tracks (at processing resolution)
+            for track in self.tracker.get_active_tracks():
+                x, y, w, h = track.get_bbox()
+                cx, cy = track.get_center()
+                
+                tracked_detections.append({
+                    "x": x,
+                    "y": y,
+                    "w": w,
+                    "h": h,
+                    "area": w * h,
+                    "vertices": 4,
+                    "detection_method": "template_match",
+                    "track_id": track.track_id,
+                    "confidence": track.confidence,
+                    "state": self.state,
+                    "yolo_keypoint": {"x": float(cx), "y": float(cy), "visibility": 1.0}
+                })
+            
+            # Use tracked detections for output
+            frame_detections = tracked_detections
+            
+            # Only save detections for GPS frames (scale up to original resolution)
+            is_gps_frame = current_idx in gps_frames_set
+            if is_gps_frame and frame_detections:
+                # Scale coordinates back to original resolution
+                scaled_detections = []
+                for det in frame_detections:
+                    scaled_det = det.copy()
+                    scaled_det['x'] = int(det['x'] / scale_factor)
+                    scaled_det['y'] = int(det['y'] / scale_factor)
+                    scaled_det['w'] = int(det['w'] / scale_factor)
+                    scaled_det['h'] = int(det['h'] / scale_factor)
+                    scaled_det['area'] = scaled_det['w'] * scaled_det['h']
+                    kp = det['yolo_keypoint']
+                    scaled_det['yolo_keypoint'] = {
+                        'x': kp['x'] / scale_factor,
+                        'y': kp['y'] / scale_factor,
+                        'visibility': kp['visibility']
+                    }
+                    scaled_detections.append(scaled_det)
+                    
+                self.all_detections.append({
+                    "frame_number": current_idx,
+                    "detections": scaled_detections
+                })
+                frames_with_gps += 1
+            
+            # Progress indicator
+            if frames_decoded % 50 == 0 or is_gps_frame:
+                num_tracks = len(self.tracker.get_active_tracks())
+                print(f"\rDecoded {frames_decoded} frames, saved {frames_with_gps} GPS, tracking {num_tracks} targets...", 
+                      end='', flush=True)
+            
+            # Preview mode
+            if self.preview_mode:
+                if self._visualize(frame, current_idx, frames_decoded, tracked_detections, yolo_detections):
+                    break
+        
+        container.close()
+        
+        # Print summary
+        elapsed = time.time() - start_time
+        print(f"\n\nFirst pass complete:")
+        print(f"  Total time: {elapsed:.1f}s")
+        print(f"  Frames decoded: {frames_decoded}")
+        print(f"  GPS frames saved: {frames_with_gps}")
+        print(f"  Frames with detections: {len(self.all_detections)}")
+        if frames_decoded > 0:
+            print(f"  Avg time per frame: {elapsed/frames_decoded:.4f}s")
+        
+        # Save detections
+        self.save_detections()
+        
+        if self.preview_mode:
+            cv2.destroyAllWindows()
+        
+        return self.all_detections
+    
+    def save_detections(self, output_path: Optional[str] = None):
+        """Save detections to JSON file.
+        
+        Args:
+            output_path: Optional custom output path
+        """
+        path = output_path or self.output_path
+        with open(path, 'w') as f:
+            json.dump({
+                "total_frames_with_detections": len(self.all_detections),
+                "detections": self.all_detections
+            }, f, indent=2)
+        print(f"Saved detections to {path}")
+
 
 def run_first_pass(video_path=None, telemetry_path=None, output_path=None):
-    """First pass - scan video at lower resolution to find candidate detections.
-    
-    Uses streaming mode with fast_mode for optimal performance.
+    """Run first pass detection (functional interface for backward compatibility).
     
     Args:
-        video_path: Path to video file (defaults to config.VIDEO_PATH)
-        telemetry_path: Path to telemetry JSON (defaults to config.TELEMETRY_PATH)
-        output_path: Path to save detections (defaults to config.DETECTIONS_PATH)
+        video_path: Path to video file
+        telemetry_path: Path to telemetry JSON
+        output_path: Path to save detections
         
     Returns:
-        List of detection dicts, one per frame with detections
+        List of detection dictionaries
     """
-    video_path = video_path or str(VIDEO_PATH)
-    telemetry_path = telemetry_path or str(TELEMETRY_PATH)
-    output_path = output_path or str(DETECTIONS_PATH)
-    
-    start_time = time.time()
-    all_detections = []
-
-    # Load valid GPS frames
-    valid_gps_frames = load_valid_gps_frames(telemetry_path)
-    gps_frames_sorted = sorted(valid_gps_frames)
-    print(f"Loaded {len(gps_frames_sorted)} GPS frames from telemetry")
-
-    # Get video info
-    video_info = get_video_info(video_path)
-    fps = video_info['fps']
-    orig_w, orig_h = video_info['width'], video_info['height']
-    if fps == 0:
-        fps = 30
-
-    # Calculate start frame
-    start_frame = int(FIRST_PASS_START_TIME * fps)
-
-    # Build list of GPS frames to process
-    gps_frames_after_start = [f for f in gps_frames_sorted if f >= start_frame]
-    gps_frames_to_process = gps_frames_after_start[::FIRST_PASS_FRAME_SKIP]
-
-    print(f"GPS frames after start time: {len(gps_frames_after_start)}")
-    print(f"GPS frames to process (with skip={FIRST_PASS_FRAME_SKIP}): {len(gps_frames_to_process)}")
-
-    # Calculate scaled dimensions
-    scaled_w = int(orig_w * FIRST_PASS_SCALE)
-    scaled_h = int(orig_h * FIRST_PASS_SCALE)
-    scale_x = orig_w / scaled_w
-    scale_y = orig_h / scaled_h
-    print(f"Original: {orig_w}x{orig_h}, Scaled: {scaled_w}x{scaled_h}")
-
-    mode_str = "Streaming" if not PREVIEW_MODE else "Streaming + Preview"
-    print(f"=== FIRST PASS ({mode_str}) ===")
-    print(f"Processing ONLY GPS frames (every {FIRST_PASS_FRAME_SKIP}th)")
-    
-    if PREVIEW_MODE:
-        create_trackbars('Tuning')
-        print("Controls: 'q' = quit, 'p' = pause")
-
-    # Convert to set for O(1) lookup
-    gps_frames_set = set(gps_frames_to_process)
-    
-    # Pre-select params function
-    if PREVIEW_MODE:
-        get_params = lambda: get_params_from_trackbars('Tuning')
-    else:
-        get_params = lambda: DEFAULT_FIRST_PASS_PARAMS
-
-    # Open video for streaming
-    container = av.open(video_path)
-    stream = container.streams.video[0]
-    stream.thread_type = "AUTO"
-    stream.thread_count = 0
-
-    # Seek to start frame
-    if start_frame > 0:
-        target_timestamp = int(start_frame / fps / stream.time_base)
-        container.seek(target_timestamp, stream=stream, backward=True, any_frame=False)
-        print(f"Seeked to start frame ~{start_frame}")
-
-    frames_processed = 0
-    total_to_process = len(gps_frames_to_process)
-    max_frame = max(gps_frames_to_process) if gps_frames_to_process else 0
-
-    print(f"\nStreaming video, processing {total_to_process} GPS frames...")
-
-    # Use fast_mode when not in preview
-    fast_mode = not PREVIEW_MODE
-    
-    # Timing accumulators
-    time_decode = 0
-    time_resize = 0
-    time_process = 0
-    time_scale = 0
-
-    for decoded_frame in container.decode(video=0):
-        current_idx = int(decoded_frame.pts * stream.time_base * fps)
-
-        if current_idx not in gps_frames_set:
-            if current_idx > max_frame:
-                break
-            continue
-
-        # Convert and resize using PyAV reformat (faster than cv2.resize)
-        # Use gray8 format in fast_mode for "free" conversion
-        decode_format = "gray8" if fast_mode else "bgr24"
-        
-        t0 = time.perf_counter()
-        if FIRST_PASS_SCALE != 1.0:
-            frame = decoded_frame.reformat(width=scaled_w, height=scaled_h, format=decode_format).to_ndarray()
-        else:
-            frame = decoded_frame.to_ndarray(format=decode_format)
-        time_resize += time.perf_counter() - t0
-
-        frames_processed += 1
-
-        # Time: Process frame
-        t0 = time.perf_counter()
-        params = get_params()
-        result = process_frame(frame, params, fast_mode=fast_mode)
-        time_process += time.perf_counter() - t0
-
-        # Time: Scale detections to original frame size
-        t0 = time.perf_counter()
-        frame_detections = []
-        for det in result['detections']:
-            scaled_det = {
-                "x": int(det['x'] * scale_x),
-                "y": int(det['y'] * scale_y),
-                "w": int(det['w'] * scale_x),
-                "h": int(det['h'] * scale_y),
-                "area": det['area'],
-                "vertices": det['vertices']
-            }
-            frame_detections.append(scaled_det)
-        time_scale += time.perf_counter() - t0
-
-
-        if frame_detections:
-            all_detections.append({
-                "frame_number": current_idx,
-                "detections": frame_detections
-            })
-
-        # Progress indicator (non-preview mode)
-        if not PREVIEW_MODE:
-            if frames_processed % 50 == 0 or frames_processed == total_to_process:
-                print(f"\rProcessed {frames_processed}/{total_to_process} frames, "
-                      f"{len(all_detections)} with detections...", end='', flush=True)
-
-        # Preview mode visualization
-        if PREVIEW_MODE:
-            display = draw_detections(frame, result)
-            draw_first_pass_overlay(display, current_idx, frames_processed, len(result['detections']))
-
-            for det_idx, det in enumerate(result['detections']):
-                draw_detection_info_box(display, det, det_idx)
-
-            show_image('Detection Feed', display)
-            show_all_visualizations(result, frame)
-            reset_redraw()
-
-            while True:
-                key = cv2.waitKey(10) & 0xFF
-                if key == ord('q'):
-                    container.close()
-                    return result_detections
-                elif key == ord('p'):
-                    # Pause loop
-                    print("\nPaused. Click and drag to pan, scroll to zoom. Press 'p' to resume.")
-                    while True:
-                        sub_key = cv2.waitKey(30) & 0xFF
-                        if sub_key == ord('p') or sub_key == ord('q'):
-                            key = sub_key
-                            break
-                        if check_redraw():
-                            show_image('Detection Feed', display)
-                            show_all_visualizations(result, frame)
-                            reset_redraw()
-                    if key == ord('q'):
-                        container.close()
-                        return result_detections
-                elif key == ord('+') or key == ord('='):
-                    new_scale = get_display_scale() + 0.1
-                    set_display_scale(new_scale)
-                    print(f"Zoom level: {new_scale:.2f}x")
-                elif key == ord('-') or key == ord('_'):
-                    new_scale = get_display_scale() - 0.1
-                    set_display_scale(new_scale)
-                    print(f"Zoom level: {new_scale:.2f}x")
-                
-                # If play mode, break after 30ms or if redraw requested
-                if key == 255: # No key pressed
-                    if check_redraw():
-                        show_image('Detection Feed', display)
-                        show_all_visualizations(result, frame)
-                        reset_redraw()
-                    # After 3 frames (30ms), advance to next frame
-                    # We use a counter or just break if not paused
-                    break
-                else:
-                    # Key was pressed, handle it and maybe break or continue
-                    break
-
-    container.close()
-
-    if PREVIEW_MODE:
-        cv2.destroyAllWindows()
-
-    # Save detections
-    print()
-    with open(output_path, 'w') as f:
-        json.dump({
-            "video_path": video_path,
-            "total_frames_with_detections": len(all_detections),
-            "detections": all_detections
-        }, f, indent=2)
-    
-    print(f"First pass complete! Detections saved to {output_path}")
-    print(f"Total GPS frames processed: {frames_processed}")
-    print(f"Total frames with detections: {len(all_detections)}")
-
-    end_time = time.time()
-    elapsed = end_time - start_time
-    print(f"\nFirst Pass Total Time: {elapsed:.2f} seconds")
-    print(f"Speed: {frames_processed / elapsed:.2f} fps")
-    
-    # Detailed timing breakdown
-    print(f"\n--- Timing Breakdown ---")
-    print(f"  Resize/Convert: {time_resize:.2f}s ({100*time_resize/elapsed:.1f}%)")
-    print(f"  Process Frame:  {time_process:.2f}s ({100*time_process/elapsed:.1f}%)")
-    print(f"  Scale Results:  {time_scale:.2f}s ({100*time_scale/elapsed:.1f}%)")
-    other_time = elapsed - time_resize - time_process - time_scale
-    print(f"  Other (decode): {other_time:.2f}s ({100*other_time/elapsed:.1f}%)")
-
-    return all_detections
+    detector = FirstPassDetector(
+        video_path=video_path,
+        telemetry_path=telemetry_path,
+        output_path=output_path
+    )
+    return detector.run()
