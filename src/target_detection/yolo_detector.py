@@ -1,8 +1,8 @@
 """
-YOLO-based detection with slicing for high-resolution inference.
+YOLO-OBB detection with oriented bounding boxes.
 
-Uses ONNX Runtime with DirectML for GPU acceleration on Qualcomm/AMD/Intel GPUs.
-Custom YOLO-Pose model with 1 keypoint (center).
+Uses ONNX Runtime with QNN/DirectML for NPU/GPU acceleration.
+Custom YOLO-OBB model outputs rotated boxes (cx, cy, w, h, angle).
 """
 
 import cv2
@@ -205,55 +205,101 @@ def postprocess_detections(
     conf_threshold: float = 0.25,
     slice_offset: Tuple[int, int] = (0, 0)
 ) -> List[Dict]:
-    """Postprocess YOLO-Pose ONNX output.
+    """Postprocess YOLO-OBB ONNX output.
     
-    YOLO-Pose output format: (1, num_detections, 56) where 56 = 4 (box) + 1 (conf) + 51 (17 keypoints * 3)
-    For our 1-keypoint model: (1, num_detections, 8) where 8 = 4 (box) + 1 (conf) + 3 (1 keypoint * 3)
+    OBB output format: (1, num_detections, 6+nc) where:
+    - 4 values: cx, cy, w, h (box center and dimensions)
+    - 1 value: angle (rotation in radians)
+    - 1 value: confidence score
+    - nc values: class probabilities (optional, we use single class)
     """
     detections = []
     
-    # Output shape: (1, 8400, 8) or similar - transpose to (1, 8, 8400)
+    # Output shape: (1, 6, 8400) or similar - transpose to (8400, 6)
     output = outputs[0].squeeze()
     
     if output.shape[0] < output.shape[1]:
         output = output.T
     
+    # For OBB: columns are [cx, cy, w, h, angle, conf] or [cx, cy, w, h, conf, angle]
+    # Ultralytics OBB format: [cx, cy, w, h, conf, angle] (angle in radians)
     mask = output[:, 4] >= conf_threshold
     valid_dets = output[mask]
     if len(valid_dets) == 0:
         return []
     
-    cx = valid_dets[:, 0] / scale
-    cy = valid_dets[:, 1] / scale
+    # Scale box parameters back to original image coordinates
+    cx = valid_dets[:, 0] / scale + slice_offset[0]
+    cy = valid_dets[:, 1] / scale + slice_offset[1]
     w  = valid_dets[:, 2] / scale
     h  = valid_dets[:, 3] / scale
-
-    x1 = (cx - w / 2) + slice_offset[0]
-    y1 = (cy - h / 2) + slice_offset[1]
-    x2 = (cx + w / 2) + slice_offset[0]
-    y2 = (cy + h / 2) + slice_offset[1]
-
     scores = valid_dets[:, 4]
+    
+    # Angle is in column 5 (radians, range typically -pi/2 to pi/2)
+    angles = valid_dets[:, 5] if valid_dets.shape[1] > 5 else np.zeros(len(valid_dets))
+    
     detections = []
-    # Extract components
-    # Format: cx, cy, w, h, conf, [kp_x, kp_y, kp_vis]
     for i in range(len(valid_dets)):
+        # Compute 4 corners of the rotated box
+        corners = compute_obb_corners(cx[i], cy[i], w[i], h[i], angles[i])
+        
+        # Also compute axis-aligned bounding box for compatibility
+        x_coords = [c[0] for c in corners]
+        y_coords = [c[1] for c in corners]
+        x1, x2 = min(x_coords), max(x_coords)
+        y1, y2 = min(y_coords), max(y_coords)
+        
         det = {
-            'bbox': (float(x1[i]), float(y1[i]), float(x2[i]), float(y2[i])),
+            'bbox': (float(x1), float(y1), float(x2), float(y2)),  # AABB for compatibility
+            'obb': {
+                'cx': float(cx[i]),
+                'cy': float(cy[i]),
+                'w': float(w[i]),
+                'h': float(h[i]),
+                'angle': float(angles[i]),
+                'corners': corners  # List of 4 (x, y) tuples
+            },
             'confidence': float(scores[i]),
             'class_id': 0,
-            'keypoint': None
         }
-        # Handle keypoints if they exist (cols 5,6,7)
-        if valid_dets.shape[1] >= 8:
-            kp_x = valid_dets[i, 5] / scale + slice_offset[0]
-            kp_y = valid_dets[i, 6] / scale + slice_offset[1]
-            kp_vis = valid_dets[i, 7]
-            det['keypoint'] = (float(kp_x), float(kp_y), float(kp_vis))
-            
         detections.append(det)
     
     return detections
+
+
+def compute_obb_corners(cx: float, cy: float, w: float, h: float, angle: float) -> List[Tuple[float, float]]:
+    """Compute 4 corner points of an oriented bounding box.
+    
+    Args:
+        cx, cy: Center coordinates
+        w, h: Width and height
+        angle: Rotation angle in radians
+        
+    Returns:
+        List of 4 (x, y) corner coordinates, starting from top-left going clockwise
+    """
+    cos_a = np.cos(angle)
+    sin_a = np.sin(angle)
+    
+    # Half dimensions
+    hw, hh = w / 2, h / 2
+    
+    # Corner offsets relative to center (before rotation)
+    offsets = [
+        (-hw, -hh),  # top-left
+        ( hw, -hh),  # top-right
+        ( hw,  hh),  # bottom-right
+        (-hw,  hh),  # bottom-left
+    ]
+    
+    corners = []
+    for dx, dy in offsets:
+        # Rotate and translate
+        rx = cx + dx * cos_a - dy * sin_a
+        ry = cy + dx * sin_a + dy * cos_a
+        corners.append((float(rx), float(ry)))
+    
+    return corners
 
 
 @profile
@@ -272,14 +318,9 @@ def run_sliced_inference(
     
     if model is None:
         return []
-    
-    resize_scale = 1.0
-    #frame_resized = cv2.resize(frame, (0, 0), fx=resize_scale, fy=resize_scale)
+
     h, w = frame.shape[:2]
     
-    #slices = generate_slices((h, w), slice_size, overlap)
-    
-    #print(f"[YOLO] Inference on {len(slices)} slices for {w}x{h} frame...", flush=True)
     t_start = time.time()
     
     all_detections = []
@@ -289,14 +330,6 @@ def run_sliced_inference(
     outputs = model.run(None, {input_name: input_tensor})
     slice_dets = postprocess_detections(outputs, scale, conf_threshold, slice_offset=(0, 0))
     all_detections.extend(slice_dets)
-    
-    # Scale coordinates back
-    # for det in all_detections:
-    #    x1, y1, x2, y2 = det['bbox']
-    #    det['bbox'] = (x1 / resize_scale, y1 / resize_scale, x2 / resize_scale, y2 / resize_scale)
-    #    if det.get('keypoint') is not None:
-    #        kp_x, kp_y, kp_vis = det['keypoint']
-    #        det['keypoint'] = (kp_x / resize_scale, kp_y / resize_scale, kp_vis)
     
     t_inference = time.time() - t_start
     print(f"[YOLO]   Done: {len(all_detections)} detections in {t_inference:.2f}s")
@@ -347,27 +380,83 @@ def draw_yolo_detections(
     color: Tuple[int, int, int] = (0, 255, 255),
     thickness: int = 2
 ) -> np.ndarray:
-    """Draw YOLO detections on frame."""
+    """Draw YOLO OBB detections on frame with rotated boxes."""
     display = frame.copy()
     
     for det in detections:
-        x1, y1, x2, y2 = [int(v) for v in det['bbox']]
         conf = det['confidence']
         
-        # Draw bounding box
-        cv2.rectangle(display, (x1, y1), (x2, y2), color, thickness)
+        # Draw oriented bounding box if available
+        obb = det.get('obb')
+        if obb and 'corners' in obb:
+            corners = obb['corners']
+            # Convert corners to integer numpy array for polylines
+            pts = np.array([[int(c[0]), int(c[1])] for c in corners], dtype=np.int32)
+            cv2.polylines(display, [pts], isClosed=True, color=color, thickness=thickness)
+            
+            # Draw center point
+            cx, cy = int(obb['cx']), int(obb['cy'])
+            cv2.circle(display, (cx, cy), 4, (0, 0, 255), -1)
+            
+            # Label position at first corner
+            label_pos = (int(corners[0][0]), int(corners[0][1]) - 5)
+        else:
+            # Fallback to axis-aligned bbox
+            x1, y1, x2, y2 = [int(v) for v in det['bbox']]
+            cv2.rectangle(display, (x1, y1), (x2, y2), color, thickness)
+            label_pos = (x1, y1 - 5)
         
         # Draw confidence label
-        label = f"YOLO: {conf:.2f}"
-        cv2.putText(display, label, (x1, y1 - 5),
+        label = f"OBB: {conf:.2f}"
+        cv2.putText(display, label, label_pos,
                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
-        
-        # Draw keypoint (center) if available
-        kp = det.get('keypoint')
-        if kp is not None:
-            kp_x, kp_y, kp_vis = kp
-            if kp_vis > 0.5:  # Only draw if visible
-                cv2.circle(display, (int(kp_x), int(kp_y)), 5, (0, 0, 255), -1)
-                cv2.circle(display, (int(kp_x), int(kp_y)), 8, (255, 255, 255), 2)
     
     return display
+
+
+def save_detection_crops(
+    frame: np.ndarray,
+    detections: List[Dict],
+    output_dir: str = "detection_crops",
+    frame_id: int = 0,
+    padding: int = 20
+) -> List[str]:
+    """Save cropped regions of each detection for review.
+    
+    Args:
+        frame: Source image (BGR)
+        detections: List of detection dicts with 'bbox' and 'confidence'
+        output_dir: Directory to save crops
+        frame_id: Frame number for filename
+        padding: Pixels to add around each detection
+        
+    Returns:
+        List of saved file paths
+    """
+    output_path = Path(output_dir)
+    output_path.mkdir(parents=True, exist_ok=True)
+    
+    h, w = frame.shape[:2]
+    saved_paths = []
+    
+    for i, det in enumerate(detections):
+        x1, y1, x2, y2 = [int(v) for v in det['bbox']]
+        
+        # Add padding (clamped to image bounds)
+        x1 = max(0, x1 - padding)
+        y1 = max(0, y1 - padding)
+        x2 = min(w, x2 + padding)
+        y2 = min(h, y2 + padding)
+        
+        crop = frame[y1:y2, x1:x2]
+        
+        conf = det['confidence']
+        filename = f"frame{frame_id:06d}_det{i:02d}_conf{conf:.2f}.jpg"
+        filepath = output_path / filename
+        cv2.imwrite(str(filepath), crop)
+        saved_paths.append(str(filepath))
+    
+    if saved_paths:
+        print(f"[YOLO] Saved {len(saved_paths)} detection crops to {output_dir}/")
+    
+    return saved_paths

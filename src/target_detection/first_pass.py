@@ -22,7 +22,8 @@ except NameError:
 
 from .config import (
     VIDEO_PATH, TELEMETRY_PATH, DETECTIONS_PATH,
-    PREVIEW_MODE, FIRST_PASS_FRAME_SKIP, FIRST_PASS_START_TIME
+    PREVIEW_MODE, FIRST_PASS_FRAME_SKIP, FIRST_PASS_START_TIME,
+    SAVE_DETECTION_CROPS, DETECTION_CROPS_DIR
 )
 from .telemetry import load_valid_gps_frames
 from .utils.video import get_video_info
@@ -30,7 +31,8 @@ from .visualization import (
     draw_first_pass_overlay, show_image, reset_redraw
 )
 from .yolo_detector import (
-    is_yolo_available, load_yolo_model, run_sliced_inference, draw_yolo_detections
+    is_yolo_available, load_yolo_model, run_sliced_inference, draw_yolo_detections,
+    save_detection_crops
 )
 from .template_tracker import TemplateTracker
 
@@ -125,7 +127,7 @@ class FirstPassDetector:
     
     @profile
     def _process_frame(self, frame, current_idx: int) -> tuple[list[Any], list[dict]]:
-        """Process a single frame with YOLO detection.
+        """Process a single frame with YOLO OBB detection.
         
         Args:
             frame: BGR frame from video
@@ -136,12 +138,13 @@ class FirstPassDetector:
         """
         yolo_detections = run_sliced_inference(frame, model=self.yolo_model, verbose=False)
         
-        # Convert YOLO detections to standard format
+        # Convert YOLO OBB detections to standard format
         frame_detections = []
         for yolo_det in yolo_detections:
             x1, y1, x2, y2 = yolo_det['bbox']
             w = x2 - x1
             h = y2 - y1
+            
             det = {
                 "x": int(x1),
                 "y": int(y1),
@@ -149,14 +152,26 @@ class FirstPassDetector:
                 "h": int(h),
                 "area": int(w * h),
                 "vertices": 4,
-                "detection_method": "yolo",
+                "detection_method": "yolo_obb",
                 "yolo_confidence": yolo_det['confidence']
             }
-            if yolo_det.get('keypoint'):
+            
+            # Extract OBB data (oriented bounding box)
+            obb = yolo_det.get('obb')
+            if obb:
+                det["obb"] = {
+                    "cx": obb['cx'],
+                    "cy": obb['cy'],
+                    "w": obb['w'],
+                    "h": obb['h'],
+                    "angle": obb['angle'],
+                    "corners": obb['corners']
+                }
+                # Use OBB center as the target point (replaces keypoint)
                 det["yolo_keypoint"] = {
-                    "x": yolo_det['keypoint'][0],
-                    "y": yolo_det['keypoint'][1],
-                    "visibility": yolo_det['keypoint'][2]
+                    "x": obb['cx'],
+                    "y": obb['cy'],
+                    "visibility": 1.0
                 }
             frame_detections.append(det)
         
@@ -344,6 +359,14 @@ class FirstPassDetector:
                     self.search_frame = current_idx
                     
                     if frame_detections:
+                        # Save detection crops for review
+                        if SAVE_DETECTION_CROPS:
+                            save_detection_crops(
+                                frame, yolo_detections,
+                                output_dir=str(DETECTION_CROPS_DIR),
+                                frame_id=current_idx
+                            )
+                        
                         # Create templates from YOLO detections
                         self.tracker.create_tracks(frame_gray, frame_detections)
                         self.state = "TRACKING"
@@ -395,12 +418,28 @@ class FirstPassDetector:
                     scaled_det['w'] = int(det['w'] / scale_factor)
                     scaled_det['h'] = int(det['h'] / scale_factor)
                     scaled_det['area'] = scaled_det['w'] * scaled_det['h']
-                    kp = det['yolo_keypoint']
-                    scaled_det['yolo_keypoint'] = {
-                        'x': kp['x'] / scale_factor,
-                        'y': kp['y'] / scale_factor,
-                        'visibility': kp['visibility']
-                    }
+                    
+                    # Scale keypoint
+                    kp = det.get('yolo_keypoint')
+                    if kp:
+                        scaled_det['yolo_keypoint'] = {
+                            'x': kp['x'] / scale_factor,
+                            'y': kp['y'] / scale_factor,
+                            'visibility': kp['visibility']
+                        }
+                    
+                    # Scale OBB corners if present
+                    obb = det.get('obb')
+                    if obb:
+                        scaled_det['obb'] = {
+                            'cx': obb['cx'] / scale_factor,
+                            'cy': obb['cy'] / scale_factor,
+                            'w': obb['w'] / scale_factor,
+                            'h': obb['h'] / scale_factor,
+                            'angle': obb['angle'],
+                            'corners': [(c[0] / scale_factor, c[1] / scale_factor) for c in obb['corners']]
+                        }
+                    
                     scaled_detections.append(scaled_det)
                     
                 self.all_detections.append({
