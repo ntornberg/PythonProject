@@ -1,9 +1,17 @@
+import csv
 import json
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pymap3d as pm
+import statsmodels.api as sm
 from geopy.distance import geodesic
-import matplotlib.pyplot as plt
+from scipy import stats
+from sklearn.linear_model import Ridge, RidgeCV
+from sklearn.metrics import mean_squared_error, r2_score
+from sklearn.model_selection import KFold, cross_val_score
+from sklearn.preprocessing import StandardScaler
+
 with open("vectors.json") as f:
     vectors = json.load(f)
 with open("real_targets.json") as f:
@@ -12,6 +20,8 @@ FRAME_W = 5312  # From VRES
 FRAME_H = 2988  # From VRES
 mid_x = FRAME_W / 2
 mid_y = FRAME_H / 2
+
+
 def distance_to_closest_target(predicted_coords):
     closest_distance = float("inf")
     for target in real_targets:
@@ -20,6 +30,8 @@ def distance_to_closest_target(predicted_coords):
             closest_distance = distance
             closest_target = target
     return closest_distance, closest_target
+
+
 def intercept(vector_x, vector_y, vector_z, plane_lat, plane_lon, plane_alt):
     k = plane_alt / vector_z
     n_intercept = k * vector_x
@@ -27,6 +39,8 @@ def intercept(vector_x, vector_y, vector_z, plane_lat, plane_lon, plane_alt):
     d_intercept = 0
     lat_int, lon_int, _ = pm.ned2geodetic(n_intercept, e_intercept, d_intercept, plane_lat, plane_lon, 0)
     return lat_int, lon_int
+
+
 x_vals = []
 y_vals = []
 for vec_idx in vectors:
@@ -107,8 +121,6 @@ ax2.grid(True, linestyle='--', alpha=0.5)
 # Adjust layout to prevent overlapping titles
 plt.tight_layout()
 plt.show()
-from scipy import stats
-import statsmodels.api as sm
 
 slope, intercept_val, r_value, p_value, std_err = stats.linregress(x_vals, y_vals)
 
@@ -189,32 +201,57 @@ print("\n--- Model 1: Roll & Altitude ---")
 X1 = np.column_stack((roll_vals, alt_vals))
 X1_const = sm.add_constant(X1)
 model1 = sm.OLS(error_vals, X1_const).fit()
-print(f"R-squared: {model1.rsquared:.4f}, Adj R-squared: {model1.rsquared_adj:.4f}, AIC: {model1.aic:.2f}")
-print(f"Coefficients - Intercept: {model1.params[0]:.4f}, Roll: {model1.params[1]:.4f}, Altitude: {model1.params[2]:.4f}")
+print(
+    f"R-squared: {model1.rsquared:.4f}, Adj R-squared: {model1.rsquared_adj:.4f}, "
+    f"AIC: {model1.aic:.2f}"
+)
+print(
+    f"Coefficients - Intercept: {model1.params[0]:.4f}, Roll: {model1.params[1]:.4f}, "
+    f"Altitude: {model1.params[2]:.4f}"
+)
 
 # ============== MODEL 2: Roll, Altitude & Pitch ==============
 print("\n--- Model 2: Roll, Altitude & Pitch ---")
 X2 = np.column_stack((roll_vals, alt_vals, pitch_vals))
 X2_const = sm.add_constant(X2)
 model2 = sm.OLS(error_vals, X2_const).fit()
-print(f"R-squared: {model2.rsquared:.4f}, Adj R-squared: {model2.rsquared_adj:.4f}, AIC: {model2.aic:.2f}")
-print(f"Coefficients - Intercept: {model2.params[0]:.4f}, Roll: {model2.params[1]:.4f}, Altitude: {model2.params[2]:.4f}, Pitch: {model2.params[3]:.4f}")
+print(
+    f"R-squared: {model2.rsquared:.4f}, Adj R-squared: {model2.rsquared_adj:.4f}, "
+    f"AIC: {model2.aic:.2f}"
+)
+print(
+    f"Coefficients - Intercept: {model2.params[0]:.4f}, Roll: {model2.params[1]:.4f}, "
+    f"Altitude: {model2.params[2]:.4f}, Pitch: {model2.params[3]:.4f}"
+)
 
 # ============== MODEL 3: Roll, Altitude & Pixel Distance ==============
 print("\n--- Model 3: Roll, Altitude & Pixel Distance ---")
 X3 = np.column_stack((roll_vals, alt_vals, pixel_dist_vals))
 X3_const = sm.add_constant(X3)
 model3 = sm.OLS(error_vals, X3_const).fit()
-print(f"R-squared: {model3.rsquared:.4f}, Adj R-squared: {model3.rsquared_adj:.4f}, AIC: {model3.aic:.2f}")
-print(f"Coefficients - Intercept: {model3.params[0]:.4f}, Roll: {model3.params[1]:.4f}, Altitude: {model3.params[2]:.4f}, PixelDist: {model3.params[3]:.6f}")
+print(
+    f"R-squared: {model3.rsquared:.4f}, Adj R-squared: {model3.rsquared_adj:.4f}, "
+    f"AIC: {model3.aic:.2f}"
+)
+print(
+    f"Coefficients - Intercept: {model3.params[0]:.4f}, Roll: {model3.params[1]:.4f}, "
+    f"Altitude: {model3.params[2]:.4f}, PixelDist: {model3.params[3]:.6f}"
+)
 
 # ============== MODEL 4: Roll, Altitude, Pitch & Pixel Distance ==============
 print("\n--- Model 4: Roll, Altitude, Pitch & Pixel Distance ---")
 X4 = np.column_stack((roll_vals, alt_vals, pitch_vals, pixel_dist_vals))
 X4_const = sm.add_constant(X4)
 model4 = sm.OLS(error_vals, X4_const).fit()
-print(f"R-squared: {model4.rsquared:.4f}, Adj R-squared: {model4.rsquared_adj:.4f}, AIC: {model4.aic:.2f}")
-print(f"Coefficients - Intercept: {model4.params[0]:.4f}, Roll: {model4.params[1]:.4f}, Altitude: {model4.params[2]:.4f}, Pitch: {model4.params[3]:.4f}, PixelDist: {model4.params[4]:.6f}")
+print(
+    f"R-squared: {model4.rsquared:.4f}, Adj R-squared: {model4.rsquared_adj:.4f}, "
+    f"AIC: {model4.aic:.2f}"
+)
+print(
+    f"Coefficients - Intercept: {model4.params[0]:.4f}, Roll: {model4.params[1]:.4f}, "
+    f"Altitude: {model4.params[2]:.4f}, Pitch: {model4.params[3]:.4f}, "
+    f"PixelDist: {model4.params[4]:.6f}"
+)
 
 # ============== MODEL 5: All Variables ==============
 print("\n--- Model 5: All Variables (Roll, Alt, Pitch, PixelDist, Area, Circularity, AspectRatio) ---")
@@ -276,7 +313,7 @@ X6 = np.column_stack((roll_vals, alt_vals, roll_alt_interaction))
 X6_const = sm.add_constant(X6)
 model6 = sm.OLS(error_vals, X6_const).fit()
 print(f"R-squared: {model6.rsquared:.4f}, Adj R-squared: {model6.rsquared_adj:.4f}, AIC: {model6.aic:.2f}")
-print(f"Coefficients:")
+print("Coefficients:")
 print(f"  Intercept: {model6.params[0]:.4f}")
 print(f"  Roll: {model6.params[1]:.4f}")
 print(f"  Altitude: {model6.params[2]:.4f}")
@@ -289,7 +326,7 @@ X7 = np.column_stack((roll_vals, pitch_vals, roll_pitch_interaction))
 X7_const = sm.add_constant(X7)
 model7 = sm.OLS(error_vals, X7_const).fit()
 print(f"R-squared: {model7.rsquared:.4f}, Adj R-squared: {model7.rsquared_adj:.4f}, AIC: {model7.aic:.2f}")
-print(f"Coefficients:")
+print("Coefficients:")
 print(f"  Intercept: {model7.params[0]:.4f}")
 print(f"  Roll: {model7.params[1]:.4f}")
 print(f"  Pitch: {model7.params[2]:.4f}")
@@ -298,14 +335,30 @@ print(f"P-values: Roll={model7.pvalues[1]:.4f}, Pitch={model7.pvalues[2]:.4f}, R
 
 # ============== MODEL 8: Roll, Altitude, Pitch + All 2-way Interactions ==============
 print("\n--- Model 8: Roll, Altitude, Pitch + All 2-way Interactions ---")
-X8 = np.column_stack((roll_vals, alt_vals, pitch_vals, roll_alt_interaction, roll_pitch_interaction, alt_pitch_interaction))
+X8 = np.column_stack(
+    (
+        roll_vals,
+        alt_vals,
+        pitch_vals,
+        roll_alt_interaction,
+        roll_pitch_interaction,
+        alt_pitch_interaction,
+    )
+)
 X8_const = sm.add_constant(X8)
 model8 = sm.OLS(error_vals, X8_const).fit()
 print(f"R-squared: {model8.rsquared:.4f}, Adj R-squared: {model8.rsquared_adj:.4f}, AIC: {model8.aic:.2f}")
 print("Coefficients and P-values:")
 var_names_8 = ['Intercept', 'Roll', 'Altitude', 'Pitch', 'Roll*Alt', 'Roll*Pitch', 'Alt*Pitch']
 for i, name in enumerate(var_names_8):
-    sig = "***" if model8.pvalues[i] < 0.001 else "**" if model8.pvalues[i] < 0.01 else "*" if model8.pvalues[i] < 0.05 else ""
+    if model8.pvalues[i] < 0.001:
+        sig = "***"
+    elif model8.pvalues[i] < 0.01:
+        sig = "**"
+    elif model8.pvalues[i] < 0.05:
+        sig = "*"
+    else:
+        sig = ""
     print(f"  {name}: {model8.params[i]:.6f} (p={model8.pvalues[i]:.4f}) {sig}")
 
 # ============== MODEL 8 VISUALIZATION ==============
@@ -507,14 +560,30 @@ plt.show()
 
 # ============== MODEL 9: Roll, Altitude, PixelDist + Interactions ==============
 print("\n--- Model 9: Roll, Altitude, PixelDist + Interactions ---")
-X9 = np.column_stack((roll_vals, alt_vals, pixel_dist_vals, roll_alt_interaction, roll_pixeldist_interaction, alt_pixeldist_interaction))
+X9 = np.column_stack(
+    (
+        roll_vals,
+        alt_vals,
+        pixel_dist_vals,
+        roll_alt_interaction,
+        roll_pixeldist_interaction,
+        alt_pixeldist_interaction,
+    )
+)
 X9_const = sm.add_constant(X9)
 model9 = sm.OLS(error_vals, X9_const).fit()
 print(f"R-squared: {model9.rsquared:.4f}, Adj R-squared: {model9.rsquared_adj:.4f}, AIC: {model9.aic:.2f}")
 print("Coefficients and P-values:")
 var_names_9 = ['Intercept', 'Roll', 'Altitude', 'PixelDist', 'Roll*Alt', 'Roll*PixelDist', 'Alt*PixelDist']
 for i, name in enumerate(var_names_9):
-    sig = "***" if model9.pvalues[i] < 0.001 else "**" if model9.pvalues[i] < 0.01 else "*" if model9.pvalues[i] < 0.05 else ""
+    if model9.pvalues[i] < 0.001:
+        sig = "***"
+    elif model9.pvalues[i] < 0.01:
+        sig = "**"
+    elif model9.pvalues[i] < 0.05:
+        sig = "*"
+    else:
+        sig = ""
     print(f"  {name}: {model9.params[i]:.6f} (p={model9.pvalues[i]:.4f}) {sig}")
 
 # ============== INTERACTION MODELS COMPARISON ==============
@@ -550,9 +619,12 @@ print("\nModel 7 - Roll*Pitch interaction:")
 print(f"  p-value: {model7.pvalues[3]:.4f}", "- SIGNIFICANT" if model7.pvalues[3] < 0.05 else "- Not significant")
 
 print("\nModel 8 - All 2-way interactions:")
-print(f"  Roll*Altitude p-value: {model8.pvalues[4]:.4f}", "- SIGNIFICANT" if model8.pvalues[4] < 0.05 else "- Not significant")
-print(f"  Roll*Pitch p-value: {model8.pvalues[5]:.4f}", "- SIGNIFICANT" if model8.pvalues[5] < 0.05 else "- Not significant")
-print(f"  Altitude*Pitch p-value: {model8.pvalues[6]:.4f}", "- SIGNIFICANT" if model8.pvalues[6] < 0.05 else "- Not significant")
+sig_roll_alt = "- SIGNIFICANT" if model8.pvalues[4] < 0.05 else "- Not significant"
+sig_roll_pitch = "- SIGNIFICANT" if model8.pvalues[5] < 0.05 else "- Not significant"
+sig_alt_pitch = "- SIGNIFICANT" if model8.pvalues[6] < 0.05 else "- Not significant"
+print(f"  Roll*Altitude p-value: {model8.pvalues[4]:.4f} {sig_roll_alt}")
+print(f"  Roll*Pitch p-value: {model8.pvalues[5]:.4f} {sig_roll_pitch}")
+print(f"  Altitude*Pitch p-value: {model8.pvalues[6]:.4f} {sig_alt_pitch}")
 
 # ============== BEST OVERALL MODEL ==============
 print("\n" + "="*60)
@@ -561,16 +633,12 @@ print("="*60)
 all_models = models + interaction_models[1:]  # Skip duplicate baseline
 best_overall_idx = np.argmax([m[1].rsquared_adj for m in all_models])
 print(f"Best model by Adjusted R²: {all_models[best_overall_idx][0]}")
-print(f"\nDetailed Summary:")
+print("\nDetailed Summary:")
 print(all_models[best_overall_idx][1].summary())
 
 # ============================================================================
 # ADVANCED ANALYSIS: Centering, Scaling, Diagnostics, CV, and Ridge Regression
 # ============================================================================
-from sklearn.preprocessing import StandardScaler
-from sklearn.model_selection import cross_val_score, KFold
-from sklearn.linear_model import Ridge, RidgeCV
-from sklearn.metrics import mean_squared_error, r2_score
 
 print("\n" + "="*60)
 print("ADVANCED ANALYSIS")
@@ -595,8 +663,16 @@ roll_pixdist_scaled = roll_scaled * pixdist_scaled
 alt_pixdist_scaled = alt_scaled * pixdist_scaled
 
 # Build scaled Model 9
-X9_scaled = np.column_stack((roll_scaled, alt_scaled, pixdist_scaled,
-                              roll_alt_scaled, roll_pixdist_scaled, alt_pixdist_scaled))
+X9_scaled = np.column_stack(
+    (
+        roll_scaled,
+        alt_scaled,
+        pixdist_scaled,
+        roll_alt_scaled,
+        roll_pixdist_scaled,
+        alt_pixdist_scaled,
+    )
+)
 X9_scaled_const = sm.add_constant(X9_scaled)
 model9_scaled = sm.OLS(error_vals, X9_scaled_const).fit()
 
@@ -606,7 +682,14 @@ print("\nCompare to unscaled Model 9 condition number: {:.2f}".format(model9.con
 print("\nCoefficients (Standardized):")
 var_names_scaled = ['Intercept', 'Roll(s)', 'Alt(s)', 'PixDist(s)', 'Roll*Alt(s)', 'Roll*PixDist(s)', 'Alt*PixDist(s)']
 for i, name in enumerate(var_names_scaled):
-    sig = "***" if model9_scaled.pvalues[i] < 0.001 else "**" if model9_scaled.pvalues[i] < 0.01 else "*" if model9_scaled.pvalues[i] < 0.05 else ""
+    if model9_scaled.pvalues[i] < 0.001:
+        sig = "***"
+    elif model9_scaled.pvalues[i] < 0.01:
+        sig = "**"
+    elif model9_scaled.pvalues[i] < 0.05:
+        sig = "*"
+    else:
+        sig = ""
     print(f"  {name}: {model9_scaled.params[i]:.4f} (p={model9_scaled.pvalues[i]:.4f}) {sig}")
 
 print(model9_scaled.summary())
@@ -657,8 +740,7 @@ ax3.grid(True, alpha=0.3)
 
 # Plot 4: Q-Q Plot for normality of residuals
 ax4 = axes[1, 1]
-from scipy import stats as scipy_stats
-scipy_stats.probplot(residuals_model9, dist="norm", plot=ax4)
+stats.probplot(residuals_model9, dist="norm", plot=ax4)
 ax4.set_title('Q-Q Plot (Residual Normality)')
 ax4.grid(True, alpha=0.3)
 
@@ -667,8 +749,8 @@ plt.suptitle('Model 9 (Scaled) Diagnostic Plots', y=1.02, fontsize=14)
 plt.show()
 
 # Check for time drift significance
-drift_corr, drift_p = scipy_stats.pearsonr(frame_numbers, residuals_model9)
-print(f"\nResidual Drift Analysis:")
+drift_corr, drift_p = stats.pearsonr(frame_numbers, residuals_model9)
+print("\nResidual Drift Analysis:")
 print(f"  Correlation with frame number: {drift_corr:.4f}")
 print(f"  P-value: {drift_p:.4f}")
 if drift_p < 0.05:
@@ -709,7 +791,7 @@ for fold, (train_idx, test_idx) in enumerate(kfold.split(X_cv)):
     cv_r2_scores.append(r2)
     print(f"  Fold {fold+1}: RMSE = {rmse:.4f} m, R² = {r2:.4f}")
 
-print(f"\nCross-Validation Summary:")
+print("\nCross-Validation Summary:")
 print(f"  Mean RMSE: {np.mean(cv_rmse_scores):.4f} m (±{np.std(cv_rmse_scores):.4f})")
 print(f"  Mean R²: {np.mean(cv_r2_scores):.4f} (±{np.std(cv_r2_scores):.4f})")
 print(f"  In-sample R²: {model9_scaled.rsquared:.4f}")
@@ -802,7 +884,6 @@ else:
 # ============================================================================
 # EXPORT ALL DATA TO CSV
 # ============================================================================
-import csv
 
 print("\n" + "="*60)
 print("EXPORTING DATA TO CSV")

@@ -6,29 +6,24 @@ validates geometry using Otsu threshold + convex hull + polygon approximation to
 """
 
 import json
+
 import cv2
 import numpy as np
-from typing import List, Dict, Optional, Union
-from .detection import Detection, FrameDetections, DetectionMethod, Keypoint
 
-from .config import (
-    VIDEO_PATH, TELEMETRY_PATH, DETECTIONS_PATH, REFINED_PATH,
-    PREVIEW_MODE
-)
+from .config import DETECTIONS_PATH, PREVIEW_MODE, REFINED_PATH, TELEMETRY_PATH, VIDEO_PATH
+from .detection import Detection, DetectionMethod, FrameDetections, Keypoint
 from .telemetry import load_valid_gps_frames
+from .utils.detection import create_trackbars
+from .utils.geo import TARGET_OBJECT_POINTS, get_camera_matrix
 from .utils.video import batch_extract_frames, get_video_info
-from .utils.detection import (
-    process_frame_second_pass, draw_detections_second_pass,
-    get_params_from_trackbars, create_trackbars
-)
-from .x_pattern import detect_x_pattern, get_rejection_reason
 from .visualization import (
-    draw_shi_tomasi_corners, create_metrics_panel,
-    draw_refined_detection, ScrollableROIViewer,
-    show_image, get_display_scale, set_display_scale,
-    check_redraw, reset_redraw
+    check_redraw,
+    draw_refined_detection,
+    get_display_scale,
+    reset_redraw,
+    set_display_scale,
+    show_image,
 )
-from .utils.geo import TARGET_OBJECT_POINTS, get_camera_matrix, FRAME_W, FRAME_H, undistort_points_fisheye
 
 # Local constants for second pass
 DEFAULT_PADDING = 50
@@ -99,7 +94,7 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
     valid_gps_frames = load_valid_gps_frames(telemetry_path)
     print(f"Loaded {len(valid_gps_frames)} GPS frames from telemetry")
 
-    print(f"\n=== SECOND PASS ===")
+    print("\n=== SECOND PASS ===")
     print(f"Input: {len(all_detections)} frames with detections")
     print("Only processing frames that are exact GPS frames")
 
@@ -463,7 +458,11 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
                     fisheye_dist_coeffs = np.zeros((4, 1), dtype=np.float64)
 
                     print(
-                        f"  Camera matrix: f={camera_matrix[0, 0]:.0f}, cx={camera_matrix[0, 2]:.0f}, cy={camera_matrix[1, 2]:.0f}")
+                        "  Camera matrix: "
+                        f"f={camera_matrix[0, 0]:.0f}, "
+                        f"cx={camera_matrix[0, 2]:.0f}, "
+                        f"cy={camera_matrix[1, 2]:.0f}"
+                    )
 
                     # Use fisheye solvePnP - this gave best results (17-27m distances)
                     obj_pts = TARGET_OBJECT_POINTS.reshape(-1, 1, 3).astype(np.float64)
@@ -621,7 +620,7 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
         }, f, indent=2)
 
     print(f"Refined detections saved to: {output_path}")
-    print(f"(PnP pose data embedded in detections)")
+    print("(PnP pose data embedded in detections)")
     print("=" * 50)
 
     return refined_detections
@@ -811,7 +810,7 @@ def _handle_second_pass_keyboard(roi_data_list, refined_detections, output_path,
             cv2.destroyWindow(f'ROI {i + 1}')
             cv2.destroyWindow(f'ROI {i + 1} Corners')
             cv2.destroyWindow(f'ROI {i + 1} Binary')
-        except:
+        except cv2.error:
             pass
 
     return False

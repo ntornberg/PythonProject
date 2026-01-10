@@ -5,35 +5,40 @@ Uses streaming mode with PyAV for efficient sequential decoding.
 Only uses YOLO slicing detection, no classical geometry detection.
 """
 
+import builtins
 import json
+import threading
+import time
+from queue import Queue
+from typing import Any, Dict, List, Optional
+
+import av
 import cv2
 import numpy as np
-import av
-import time
-import threading
-from queue import Queue
-from typing import List, Dict, Optional, Any
-
-from .detection import Detection, FrameDetections, DetectionMethod
-
-# Line profiler decorator (no-op if not profiling)
-import builtins
-profile = getattr(builtins, "profile", lambda f: f)
 
 from .config import (
-    VIDEO_PATH, TELEMETRY_PATH, DETECTIONS_PATH,
-    PREVIEW_MODE, FIRST_PASS_FRAME_SKIP, FIRST_PASS_START_TIME,
-    SAVE_DETECTION_CROPS, DETECTION_CROPS_DIR
+    DETECTION_CROPS_DIR,
+    DETECTIONS_PATH,
+    FIRST_PASS_FRAME_SKIP,
+    FIRST_PASS_START_TIME,
+    PREVIEW_MODE,
+    SAVE_DETECTION_CROPS,
+    TELEMETRY_PATH,
+    VIDEO_PATH,
 )
+from .detection import Detection, FrameDetections
 from .telemetry import load_valid_gps_frames
-from .utils.video import get_video_info
-from .visualization import (
-    draw_first_pass_overlay, show_image, reset_redraw
-)
-from .yolo_detector import (
-    is_yolo_available, load_yolo_model, run_sliced_inference, draw_yolo_detections
-)
 from .template_tracker import TemplateTracker
+from .utils.video import get_video_info
+from .visualization import draw_first_pass_overlay, reset_redraw, show_image
+from .yolo_detector import (
+    draw_yolo_detections,
+    is_yolo_available,
+    load_yolo_model,
+    run_sliced_inference,
+)
+
+profile = getattr(builtins, "profile", lambda f: f)
 
 
 class FirstPassDetector:
@@ -310,7 +315,10 @@ class FirstPassDetector:
         scale_factor = 0.24097
         proc_w = int(self.video_info['width'] * scale_factor)
         proc_h = int(self.video_info['height'] * scale_factor)
-        print(f"\nDecoding at {proc_w}x{proc_h} (0.25x) for speed, saving {len(self.gps_frames_to_process)} GPS frames...")
+        print(
+            f"\nDecoding at {proc_w}x{proc_h} (0.25x) for speed, "
+            f"saving {len(self.gps_frames_to_process)} GPS frames..."
+        )
         
         # Async decode buffer
         frame_queue = Queue(maxsize=60)  # Buffer 30 frames
@@ -419,8 +427,12 @@ class FirstPassDetector:
             # Progress indicator
             if frames_decoded % 50 == 0 or is_gps_frame:
                 num_tracks = len(self.tracker.get_active_tracks())
-                print(f"\rDecoded {frames_decoded} frames, saved {frames_with_gps} GPS, tracking {num_tracks} targets...", 
-                      end='', flush=True)
+                print(
+                    f"\rDecoded {frames_decoded} frames, saved {frames_with_gps} GPS, "
+                    f"tracking {num_tracks} targets...",
+                    end="",
+                    flush=True,
+                )
             
             # Preview mode
             if self.preview_mode:
@@ -431,7 +443,7 @@ class FirstPassDetector:
         
         # Print summary
         elapsed = time.time() - start_time
-        print(f"\n\nFirst pass complete:")
+        print("\n\nFirst pass complete:")
         print(f"  Total time: {elapsed:.1f}s")
         print(f"  Frames decoded: {frames_decoded}")
         print(f"  GPS frames saved: {frames_with_gps}")

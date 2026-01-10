@@ -1,10 +1,12 @@
 import json
+
 import numpy as np
 
 # Image params
 FRAME_W = 5312
 FRAME_H = 2988
 Z_FOV_DEG = 123.6
+
 
 def get_angle_from_pixel(u, v):
     cx, cy = FRAME_W / 2.0, FRAME_H / 2.0
@@ -74,7 +76,7 @@ for name, (t_lat, t_lon) in targets.items():
 
 # Now check what the vector output says
 vec = json.load(open("vectors.json"))["0"]
-print(f"\n--- Generated vector ---")
+print("\n--- Generated vector ---")
 print(f"X (North): {vec['vector_x']:.4f}")
 print(f"Y (East): {vec['vector_y']:.4f}")
 print(f"Z (Down): {vec['vector_z']:.4f}")
@@ -106,7 +108,7 @@ body_y = -cam_y  # Down in image -> left wing -> body -Y
 body_z = cam_z   # Out of lens -> down -> body +Z
 
 print(f"Body vector: X={body_x:.4f}, Y={body_y:.4f}, Z={body_z:.4f}")
-print(f"  Body X+ = Nose, Body Y+ = Right Wing, Body Z+ = Down")
+print("  Body X+ = Nose, Body Y+ = Right Wing, Body Z+ = Down")
 
 # Expected: pan=-51.83 (left of image) -> toward nose -> body X should be POSITIVE
 # Expected: tilt=+29.98 (bottom of image) -> toward left wing -> body Y should be NEGATIVE
@@ -133,15 +135,15 @@ if relative > 180:
     relative -= 360
 print(f"Relative to heading: {relative:.1f} degrees")
 
-print(f"Expected bearing to targets: 122-145 degrees")
-print(f"Expected relative to targets: -8 to -31 degrees")
+print("Expected bearing to targets: 122-145 degrees")
+print("Expected relative to targets: -8 to -31 degrees")
 print(f"Difference from T1 (130.4): {world_bearing - 130.4:.1f} degrees")
 
 # The key check: is the relative bearing matching what we expect from pan angle?
-print(f"\n--- Key consistency check ---")
+print("\n--- Key consistency check ---")
 print(f"Pan angle: {pan:.1f} degrees (negative = left of center = toward nose)")
 print(f"Relative bearing of vector: {relative:.1f} degrees")
-print(f"These should roughly match if mount is correct...")
+print("These should roughly match if mount is correct...")
 
 # Test alternative: what if top of image points to LEFT wing?
 print("\n--- Testing ALTERNATIVE mount (top -> LEFT wing) ---")
@@ -166,7 +168,7 @@ if relative_alt > 180:
 print(f"Alt World vector: X={world_x_alt:.4f}, Y={world_y_alt:.4f}, Z={world_z_alt:.4f}")
 print(f"Alt World bearing: {world_bearing_alt:.1f} degrees")
 print(f"Alt Relative to heading: {relative_alt:.1f} degrees")
-print(f"Expected relative: -8 to -31 degrees")
+print("Expected relative: -8 to -31 degrees")
 
 # Test: what if LEFT of image -> TAIL (horizontal flip)?
 print("\n--- Testing mount with LEFT->TAIL (flip pan) ---")
@@ -191,7 +193,7 @@ if relative_flip > 180:
 print(f"Flip World vector: X={world_x_flip:.4f}, Y={world_y_flip:.4f}, Z={world_z_flip:.4f}")
 print(f"Flip World bearing: {world_bearing_flip:.1f} degrees")
 print(f"Flip Relative to heading: {relative_flip:.1f} degrees")
-print(f"Expected relative: -8 to -31 degrees")
+print("Expected relative: -8 to -31 degrees")
 
 
 # Test: what if tilt sign should be inverted?
@@ -227,7 +229,7 @@ if relative_both > 180:
 
 print(f"Both World bearing: {world_bearing_both:.1f} degrees")
 print(f"Both Relative to heading: {relative_both:.1f} degrees")
-print(f"Expected relative: -8 to -31 degrees")
+print("Expected relative: -8 to -31 degrees")
 
 # Additional debugging: what angle SHOULD give us the expected bearing?
 print("\n--- Reverse calculation: what pan/tilt would give expected bearing? ---")
@@ -280,7 +282,8 @@ for i, det_frame in enumerate(all_dets[:10]):  # Check first 10
             v = vec_data[vec_key]
             vb = np.degrees(np.arctan2(v['vector_y'], v['vector_x'])) % 360
             rel = (vb - heading) % 360
-            if rel > 180: rel -= 360
+            if rel > 180:
+                rel -= 360
         else:
             vb, rel = 0, 0
 
@@ -300,9 +303,13 @@ for i, det_frame in enumerate(all_dets[:10]):  # Check first 10
                 nearest_bearing = np.degrees(np.arctan2(dx_m, dy_m)) % 360
 
         target_rel = (nearest_bearing - heading) % 360
-        if target_rel > 180: target_rel -= 360
+        if target_rel > 180:
+            target_rel -= 360
 
-        print(f"Frame {frame_num}: px=({px},{py}), pan={p:.1f}, vec_rel={rel:.1f}, target_rel({nearest_target})={target_rel:.1f}, diff={rel-target_rel:.1f}")
+        print(
+            f"Frame {frame_num}: px=({px},{py}), pan={p:.1f}, vec_rel={rel:.1f}, "
+            f"target_rel({nearest_target})={target_rel:.1f}, diff={rel - target_rel:.1f}"
+        )
 
 # Try using direct spherical coordinates instead of decomposed pan/tilt
 print("\n\n=== TESTING DIRECT SPHERICAL APPROACH ===")
@@ -355,8 +362,9 @@ print(f"World vector: {world_vec}")
 
 world_bearing_direct = np.degrees(np.arctan2(world_vec[1], world_vec[0])) % 360
 relative_direct = (world_bearing_direct - heading) % 360
-if relative_direct > 180: relative_direct -= 360
+if relative_direct > 180:
+    relative_direct -= 360
 
 print(f"World bearing (direct): {world_bearing_direct:.1f}°")
 print(f"Relative to heading: {relative_direct:.1f}°")
-print(f"Expected relative to T2: -8.2°")
+print("Expected relative to T2: -8.2°")

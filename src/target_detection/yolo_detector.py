@@ -2,26 +2,27 @@
 YOLO-OBB detection using ONNX Runtime with QNN (NPU).
 """
 
+import importlib.util
+import math
+import time
+from pathlib import Path
+from typing import Dict, List, Optional
+
 import cv2
 import numpy as np
-import time
-import math
-from pathlib import Path
-from typing import List, Dict, Tuple, Optional
 
 from .config import (
-    YOLO_ONNX_PATH, YOLO_SLICE_SIZE, YOLO_SLICE_OVERLAP,
-    YOLO_CONFIDENCE, YOLO_IOU_THRESHOLD
+    YOLO_CONFIDENCE,
+    YOLO_IOU_THRESHOLD,
+    YOLO_ONNX_PATH,
+    YOLO_SLICE_OVERLAP,
+    YOLO_SLICE_SIZE,
 )
 
 _yolo_session = None
 
 def is_yolo_available() -> bool:
-    try:
-        import onnxruntime
-        return True
-    except ImportError:
-        return False
+    return importlib.util.find_spec("onnxruntime") is not None
 
 def load_yolo_model(model_path: Optional[str] = None):
     global _yolo_session
@@ -70,9 +71,11 @@ def get_slices(image_shape, slice_size, overlap_ratio):
             if y_start + slice_size > height:
                 y_start = max(0, height - slice_size)
             slices.append((x_start, y_start, slice_size, slice_size))
-            if x_start + slice_size >= width: break
+            if x_start + slice_size >= width:
+                break
             x += step
-        if y_start + slice_size >= height: break
+        if y_start + slice_size >= height:
+            break
         y += step
     return list(set(slices))
 
@@ -110,7 +113,11 @@ def run_sliced_inference(
     # Resize full frame to model input size (maintains correct target scale)
     blob = preprocess_image(frame, slice_size)
     
-    print(f"  [YOLO] Running inference on resized frame ({w_orig}x{h_orig} -> {slice_size}x{slice_size})...", flush=True)
+    print(
+        f"  [YOLO] Running inference on resized frame ({w_orig}x{h_orig} -> "
+        f"{slice_size}x{slice_size})...",
+        flush=True,
+    )
     
     outputs = model.run(None, {input_name: blob})
     raw = outputs[0][0]

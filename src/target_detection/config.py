@@ -3,7 +3,6 @@ Configuration for target detection pipeline.
 Centralized paths, modes, and detection parameters.
 """
 
-import os
 from pathlib import Path
 
 # ============== PATHS ==============
@@ -33,34 +32,22 @@ RUN_MODE = 'second'
 PREVIEW_MODE = True
 DEFAULT_DISPLAY_SCALE = 1.0  # Default zoom level for preview windows
 
-# ============== DETECTION PARAMETERS ==============
-DEFAULT_FIRST_PASS_PARAMS = {
-    'blur': 5,
-    'thresh': 127,
-    'min_area': 100,
-    'max_area': 5000,
-    'min_vertices': 4,
-    'max_vertices': 4
-}
-
 # First pass settings
-FIRST_PASS_SCALE = 0.5  # Process at half resolution for speed
 FIRST_PASS_FRAME_SKIP = 3  # Process every Nth GPS frame
 FIRST_PASS_START_TIME = 2 * 60 + 30  # Start at 2:30 (seconds)
 
-# X-pattern validation thresholds
-PARALLEL_THRESHOLD_DEG = 5  # Max angle diff for parallel sides
-DIAGONAL_MID_THRESHOLD_PX = 15  # Max distance from diagonal intersection to midpoint
-
 # ============== YOLO DETECTION ==============
-# Enable YOLO-based detection in second pass
-USE_YOLO_DETECTION = False  # Disabled - using traditional CV in second pass
-
-# Path to trained YOLO-OBB model (Oriented Bounding Box)
+# Path to trained YOLO-OBB model export (Oriented Bounding Box).
 # OBB outputs: (cx, cy, w, h, angle) - rotated boxes for better target fitting
-YOLO_MODEL_PATH = PROJECT_ROOT / "scripts" / "yolo_model" / "obb_run01_optimized" / "obb_run01_optimized" / "weights" / "best.pt"
-# Fresh export with default params
-YOLO_ONNX_PATH = PROJECT_ROOT / "scripts" / "yolo_model" / "obb_run01_optimized" / "obb_run01_optimized" / "weights" / "best.onnx"
+YOLO_ONNX_PATH = (
+    PROJECT_ROOT
+    / "scripts"
+    / "yolo_model"
+    / "obb_run01_optimized"
+    / "obb_run01_optimized"
+    / "weights"
+    / "best.onnx"
+)
 # Slicing parameters for high-resolution inference
 YOLO_SLICE_SIZE = 1280  # Tile size (matches training imgsz)
 YOLO_SLICE_OVERLAP = 0.0  # No overlap needed for single pass

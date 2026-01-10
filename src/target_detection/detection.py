@@ -5,9 +5,9 @@ Provides structured, type-safe representations of detections from various source
 (YOLO, template matching, classical CV) with consistent interfaces.
 """
 
-from dataclasses import dataclass, field, asdict
-from typing import Optional, List, Tuple
+from dataclasses import dataclass, field
 from enum import Enum
+from typing import List, Optional, Tuple
 
 
 class DetectionMethod(Enum):
@@ -249,7 +249,7 @@ class Detection:
     
     @classmethod
     def from_track(cls, track, state: str = "TRACKING") -> "Detection":
-        """Create Detection from a TemplateTrack or CSRTTrack."""
+        """Create Detection from a TemplateTrack."""
         x, y, w, h = track.get_bbox()
         cx, cy = track.get_center()
         

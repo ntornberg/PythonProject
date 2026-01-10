@@ -9,12 +9,13 @@ Works by:
 Ideal for distinctive patterns like iron cross targets.
 """
 
-import cv2
-import numpy as np
-from typing import List, Dict, Tuple, Optional
-
 # Line profiler decorator (no-op if not profiling)
 import builtins
+from typing import List, Tuple
+
+import cv2
+import numpy as np
+
 profile = getattr(builtins, "profile", lambda f: f)
 
 

@@ -14,8 +14,8 @@ This maps:
 - Camera Z (out of lens) → Body Z (down)
 """
 
-from scipy.spatial.transform import Rotation as R
 import numpy as np
+from scipy.spatial.transform import Rotation as R
 
 # Camera axes
 cam_forward = np.array([0, 0, 1])  # Z - out of lens

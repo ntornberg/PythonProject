@@ -1,8 +1,6 @@
 import json
 
 import numpy as np
-import scipy.spatial.transform
-from scipy.spatial.transform import Rotation as R
 
 # --- 1. CONSTANTS FROM YOUR METADATA ---
 FRAME_W = 5312  # From VRES
@@ -351,43 +349,43 @@ def test_vector_directions():
     # Test 1: Center of image (should point straight down)
     v = get_vector_for_belly_mount(cx, cy, 0)
     print(f"Center pixel ({cx}, {cy}): X={v[0]:.3f}, Y={v[1]:.3f}, Z={v[2]:.3f}")
-    print(f"  -> Expected: (0, 0, 1) = straight DOWN")
+    print("  -> Expected: (0, 0, 1) = straight DOWN")
     print(f"  -> {'PASS' if abs(v[2] - 1.0) < 0.01 and abs(v[0]) < 0.01 and abs(v[1]) < 0.01 else 'FAIL'}")
     print()
 
     # Test 2: Right side of image → TAIL → South → -X
     v = get_vector_for_belly_mount(cx + offset, cy, 0)
     print(f"Right of center ({cx + offset}, {cy}): X={v[0]:.3f}, Y={v[1]:.3f}, Z={v[2]:.3f}")
-    print(f"  -> Expected: X negative (South/tail), Z positive (down)")
+    print("  -> Expected: X negative (South/tail), Z positive (down)")
     print(f"  -> {'PASS' if v[0] < 0 and v[2] > 0 else 'FAIL'}")
     print()
 
     # Test 3: Bottom of image → LEFT WING → West when heading North → -Y
     v = get_vector_for_belly_mount(cx, cy + offset, 0)
     print(f"Bottom of image ({cx}, {cy + offset}): X={v[0]:.3f}, Y={v[1]:.3f}, Z={v[2]:.3f}")
-    print(f"  -> Expected: Y negative (West/left wing), Z positive (down)")
+    print("  -> Expected: Y negative (West/left wing), Z positive (down)")
     print(f"  -> {'PASS' if v[1] < 0 and v[2] > 0 else 'FAIL'}")
     print()
 
     # Test 4: Left of image → NOSE → North → +X
     v = get_vector_for_belly_mount(cx - offset, cy, 0)
     print(f"Left of center ({cx - offset}, {cy}): X={v[0]:.3f}, Y={v[1]:.3f}, Z={v[2]:.3f}")
-    print(f"  -> Expected: X positive (North/nose), Z positive (down)")
+    print("  -> Expected: X positive (North/nose), Z positive (down)")
     print(f"  -> {'PASS' if v[0] > 0 and v[2] > 0 else 'FAIL'}")
     print()
 
     # Test 5: Heading East (90°), center pixel should still point down
     v = get_vector_for_belly_mount(cx, cy, 90)
     print(f"Center pixel, heading EAST (90°): X={v[0]:.3f}, Y={v[1]:.3f}, Z={v[2]:.3f}")
-    print(f"  -> Expected: (0, 0, 1) = still straight down")
+    print("  -> Expected: (0, 0, 1) = still straight down")
     print(f"  -> {'PASS' if abs(v[2] - 1.0) < 0.01 else 'FAIL'}")
     print()
 
     # Test 6: Heading East (90°), right of image → tail → now pointing WEST
     v = get_vector_for_belly_mount(cx + offset, cy, 90)
     print(f"Right of center, heading EAST (90°): X={v[0]:.3f}, Y={v[1]:.3f}, Z={v[2]:.3f}")
-    print(f"  -> Tail points West when heading East, so Y should be negative")
-    print(f"  -> Expected: Y negative (West), Z positive (down)")
+    print("  -> Tail points West when heading East, so Y should be negative")
+    print("  -> Expected: Y negative (West), Z positive (down)")
     print(f"  -> {'PASS' if v[1] < 0 and v[2] > 0 else 'FAIL'}")
     print()
 

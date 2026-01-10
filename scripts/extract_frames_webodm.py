@@ -8,18 +8,29 @@ Filters frames based on:
 Output: Folder of JPEG images with embedded EXIF GPS metadata for WebODM.
 """
 
-import os
-import sys
 import json
 import math
-import cv2
+import os
+import sys
 from pathlib import Path
-from fractions import Fraction
 
-# Add parent to path for imports
-sys.path.insert(0, str(Path(__file__).parent.parent))
+import cv2
 
-from src.target_detection.config import VIDEO_PATH, TELEMETRY_PATH
+
+def _ensure_src_on_path() -> None:
+    repo_root = Path(__file__).parent.parent
+    root_str = str(repo_root)
+    if root_str not in sys.path:
+        sys.path.insert(0, root_str)
+
+
+def _get_config_paths():
+    _ensure_src_on_path()
+    from src.target_detection.config import TELEMETRY_PATH, VIDEO_PATH
+
+    return VIDEO_PATH, TELEMETRY_PATH
+
+
 # batch_extract_frames imported lazily in extract_and_save_frames() to avoid av dependency for inject-only mode
 
 # Try to import piexif for EXIF metadata
@@ -63,16 +74,12 @@ def decimal_to_dms(decimal_degrees: float) -> tuple:
     Returns:
         Tuple of ((deg, 1), (min, 1), (sec*10000, 10000))
     """
-    is_negative = decimal_degrees < 0
     decimal_degrees = abs(decimal_degrees)
     
     degrees = int(decimal_degrees)
     minutes_float = (decimal_degrees - degrees) * 60
     minutes = int(minutes_float)
     seconds = (minutes_float - minutes) * 60
-    
-    # Express seconds as a fraction for precision
-    seconds_fraction = Fraction(seconds).limit_denominator(10000)
     
     return (
         (degrees, 1),
@@ -216,9 +223,6 @@ def extract_and_save_frames(video_path: str,
     print(f"\nExtracting {len(frame_numbers)} frames...")
     frames_dict, (width, height) = batch_extract_frames(video_path, frame_numbers)
     
-    # Create lookup for telemetry
-    telem_lookup = {e['frame_number']: e for e in frame_entries}
-    
     saved = 0
     # Process in chronological order (frame_entries is already sorted)
     for seq_num, entry in enumerate(frame_entries, start=1):
@@ -322,8 +326,8 @@ def main():
     print("=" * 60)
     
     # Configuration
-    video_path = VIDEO_PATH
-    telemetry_path = str(TELEMETRY_PATH)
+    video_path, telemetry_path = _get_config_paths()
+    telemetry_path = str(telemetry_path)
     output_dir = Path(__file__).parent.parent / "output" / "webodm_frames"
     
     # Parameters (can be made into command line args later)
@@ -383,7 +387,8 @@ def inject_only():
     print("GPS METADATA INJECTION")
     print("=" * 60)
     
-    telemetry_path = str(TELEMETRY_PATH)
+    _, telemetry_path = _get_config_paths()
+    telemetry_path = str(telemetry_path)
     output_dir = Path(__file__).parent.parent / "output" / "webodm_frames"
     
     # Parameters (same as extraction)

@@ -3,14 +3,19 @@ Video extraction utilities using PyAV for efficient frame extraction.
 Optimized for HD GoPro video processing.
 """
 
-import cv2
-import av
-
-
-import os
 from pathlib import Path
 
-def batch_extract_frames(video_path, frame_numbers, use_threading=True, scale_factor=1.0, cache_dir="output/frame_cache"):
+import av
+import cv2
+
+
+def batch_extract_frames(
+    video_path,
+    frame_numbers,
+    use_threading=True,
+    scale_factor=1.0,
+    cache_dir="output/frame_cache",
+):
     """
     Extract multiple frames efficiently by decoding sequentially.
     Optimized for HD GoPro video with:
@@ -52,9 +57,7 @@ def batch_extract_frames(video_path, frame_numbers, use_threading=True, scale_fa
         # Include scale factor in filename to handle resolution changes? 
         # For simplicity, just frames for now, user clears cache if needed.
         # Actually, adding scale suffix prevents confusion.
-        scale_str = f"{scale_factor:.2f}".replace('.', 'p')
-        # cache_file = cache_path / f"frame_{fnum:06d}_{scale_str}.png" # Too complex for now?
-        # Let's just use frame number.
+        # Keep cache name based on frame number only.
         cache_file = cache_path / f"frame_{fnum:06d}.png"
         
         if cache_file.exists():
@@ -126,10 +129,12 @@ def batch_extract_frames(video_path, frame_numbers, use_threading=True, scale_fa
     frames_needed = len(frames_to_extract_set)
     extracted_count = 0
     
-    thread_info = f"threading: {stream.thread_type}, threads: {stream.thread_count}" if use_threading else "single-threaded"
+    thread_info = (
+        f"threading: {stream.thread_type}, threads: {stream.thread_count}"
+        if use_threading
+        else "single-threaded"
+    )
     print(f"  Extracting {frames_needed} missing frames ({thread_info})...")
-
-    scale_str = f"{scale_factor:.2f}".replace('.', 'p')
 
     for decoded_frame in container.decode(video=0):
         current_idx = int(decoded_frame.pts * stream.time_base * fps)
@@ -164,92 +169,6 @@ def batch_extract_frames(video_path, frame_numbers, use_threading=True, scale_fa
     print(f"\r  Extracted {extracted_count}/{frames_needed} missing frames - Done!", flush=True)
     
     return frames_dict, (new_width, new_height)
-
-
-def batch_extract_frames_chunked(video_path, frame_numbers, chunk_size=50):
-    """
-    Extract frames in chunks to avoid memory issues with large videos.
-    Better for very long videos or limited RAM.
-
-    Args:
-        video_path: Path to video file
-        frame_numbers: List of frame numbers to extract
-        chunk_size: Number of frames to process per chunk
-
-    Yields:
-        tuple: (frame_number, frame) for each extracted frame
-    """
-    if not frame_numbers:
-        return
-
-    sorted_frames = sorted(set(frame_numbers))
-
-    # Process in chunks
-    for i in range(0, len(sorted_frames), chunk_size):
-        chunk = sorted_frames[i:i + chunk_size]
-
-        container = av.open(video_path)
-        stream = container.streams.video[0]
-        stream.thread_type = "AUTO"
-        stream.thread_count = 0
-
-        fps = float(stream.average_rate)
-
-        # Seek to start of chunk
-        first_frame = chunk[0]
-        seek_frame = max(0, first_frame - 30)
-        target_timestamp = int(seek_frame / fps / stream.time_base)
-        container.seek(target_timestamp, stream=stream, backward=True, any_frame=False)
-
-        chunk_set = set(chunk)
-        found = 0
-
-        for decoded_frame in container.decode(video=0):
-            current_idx = int(decoded_frame.pts * stream.time_base * fps)
-
-            if current_idx in chunk_set:
-                yield current_idx, decoded_frame.to_ndarray(format='bgr24')
-                found += 1
-
-                if found >= len(chunk):
-                    break
-
-            if current_idx > chunk[-1]:
-                break
-
-        container.close()
-
-
-def get_single_frame(video_path, target_idx):
-    """
-    Extract a single frame from video.
-
-    Args:
-        video_path: Path to video file
-        target_idx: Frame index to extract
-
-    Returns:
-        numpy array (BGR format) or None if not found
-    """
-    container = av.open(video_path)
-    stream = container.streams.video[0]
-
-    fps = float(stream.average_rate)
-    target_timestamp = int(target_idx / fps / stream.time_base)
-    container.seek(target_timestamp, stream=stream, backward=True, any_frame=False)
-
-    for decoded_frame in container.decode(video=0):
-        current_idx = int(decoded_frame.pts * stream.time_base * fps)
-        if current_idx < target_idx:
-            continue
-
-        if current_idx == target_idx:
-            cv2_image = decoded_frame.to_ndarray(format='bgr24')
-            container.close()
-            return cv2_image
-
-    container.close()
-    return None
 
 
 def get_video_info(video_path):

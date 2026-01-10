@@ -9,31 +9,31 @@ Or to just view results:
     python -m line_profiler profile_detection.py.lprof
 """
 
+import builtins
 import sys
 from pathlib import Path
-
-# Add src to path for imports
-sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
-
-# Import line_profiler's profile decorator
-try:
-    from line_profiler import profile
-except ImportError:
-    # Fallback: no-op decorator if line_profiler not installed
-    def profile(func):
-        return func
-
-# Patch the profile decorator into the modules BEFORE importing them
-import builtins
-builtins.profile = profile
-
-from target_detection.config import RUN_MODE
-from target_detection.first_pass import run_first_pass
-from target_detection.second_pass import run_second_pass
 
 
 def main():
     """Run the detection pipeline with profiling."""
+    # Add src to path for imports
+    sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+
+    # Import line_profiler's profile decorator
+    try:
+        from line_profiler import profile
+    except ImportError:
+        # Fallback: no-op decorator if line_profiler not installed
+        def profile(func):
+            return func
+
+    # Patch the profile decorator into the modules BEFORE importing them
+    builtins.profile = profile
+
+    from target_detection.config import RUN_MODE
+    from target_detection.first_pass import run_first_pass
+    from target_detection.second_pass import run_second_pass
+
     print(f"Run mode: {RUN_MODE}")
     print("Running with line_profiler enabled...")
     print("Hint: Run with 'kernprof -l -v scripts/profile_detection.py' for results\n")

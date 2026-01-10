@@ -4,9 +4,17 @@
 __version__ = "1.0.0"
 
 from .detection import (
-    Detection,
-    FrameDetections,
-    DetectionMethod,
-    Keypoint,
-    OrientedBoundingBox,
+    Detection as Detection,
+)
+from .detection import (
+    DetectionMethod as DetectionMethod,
+)
+from .detection import (
+    FrameDetections as FrameDetections,
+)
+from .detection import (
+    Keypoint as Keypoint,
+)
+from .detection import (
+    OrientedBoundingBox as OrientedBoundingBox,
 )
