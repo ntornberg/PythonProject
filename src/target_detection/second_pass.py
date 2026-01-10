@@ -2,19 +2,18 @@
 Second pass detection - validate ROIs at full resolution.
 
 Processes candidate detections from first pass, extracts ROIs at full resolution,
-validates X-pattern geometry using Shi-Tomasi corner detection.
+validates geometry using Otsu threshold + convex hull + polygon approximation to find 4 vertices.
 """
 
 import json
 import cv2
 import numpy as np
+from typing import List, Dict, Optional, Union
+from .detection import Detection, FrameDetections, DetectionMethod, Keypoint
 
 from .config import (
     VIDEO_PATH, TELEMETRY_PATH, DETECTIONS_PATH, REFINED_PATH,
-    PREVIEW_MODE, USE_YOLO_DETECTION
-)
-from .yolo_detector import (
-    is_yolo_available, load_yolo_model, run_sliced_inference, draw_yolo_detections
+    PREVIEW_MODE
 )
 from .telemetry import load_valid_gps_frames
 from .utils.video import batch_extract_frames, get_video_info
@@ -24,13 +23,12 @@ from .utils.detection import (
 )
 from .x_pattern import detect_x_pattern, get_rejection_reason
 from .visualization import (
-    draw_shi_tomasi_corners, create_metrics_panel, 
+    draw_shi_tomasi_corners, create_metrics_panel,
     draw_refined_detection, ScrollableROIViewer,
     show_image, get_display_scale, set_display_scale,
     check_redraw, reset_redraw
 )
 from .utils.geo import TARGET_OBJECT_POINTS, get_camera_matrix, FRAME_W, FRAME_H, undistort_points_fisheye
-
 
 # Local constants for second pass
 DEFAULT_PADDING = 50
@@ -38,10 +36,33 @@ SECOND_PASS_FRAME_SKIP = 2  # Process every Nth detection
 SECOND_PASS_SCALE = 1.0  # Full resolution
 
 
+def identify_corners(pts):
+    """Identify corner positions (TL, TR, BL, BR, MID) from 5 detected points.
+
+    Args:
+        pts: Array of 5 points, shape (5, 2)
+
+    Returns:
+        Dict with tl, tr, bl, br, mid arrays, or None if corners aren't unique
+    """
+    sums = pts[:, 0] + pts[:, 1]
+    diffs = pts[:, 0] - pts[:, 1]
+
+    tl_idx = int(np.argmin(sums))  # top-left: smallest x+y
+    br_idx = int(np.argmax(sums))  # bottom-right: largest x+y
+    tr_idx = int(np.argmax(diffs))  # top-right: largest x-y
+    bl_idx = int(np.argmin(diffs))  # bottom-left: smallest x-y
+
+    return {
+        'tl': pts[tl_idx],
+        'tr': pts[tr_idx],
+        'bl': pts[bl_idx],
+        'br': pts[br_idx]
+    }
 
 
 def run_second_pass(video_path=None, detections_path=None, output_path=None,
-                   telemetry_path=None, first_pass_detections=None):
+                    telemetry_path=None, first_pass_detections=None):
     """Second pass - process detected areas at full resolution.
     
     Validates candidate detections using X-pattern geometry checks.
@@ -68,7 +89,11 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
             data = json.load(f)
         all_detections = data['detections']
     else:
-        all_detections = first_pass_detections
+        # Convert FrameDetections to dicts if needed
+        all_detections = [
+            fd.to_dict() if isinstance(fd, FrameDetections) else fd
+            for fd in first_pass_detections
+        ]
 
     # Load valid GPS frames
     valid_gps_frames = load_valid_gps_frames(telemetry_path)
@@ -77,17 +102,8 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
     print(f"\n=== SECOND PASS ===")
     print(f"Input: {len(all_detections)} frames with detections")
     print("Only processing frames that are exact GPS frames")
-    
-    # Load YOLO model if enabled
-    yolo_model = None
-    if USE_YOLO_DETECTION and is_yolo_available():
-        yolo_model = load_yolo_model()
-        if yolo_model:
-            print("YOLO slicing detection ENABLED")
-        else:
-            print("YOLO model not found, using classical detection only")
-    else:
-        print("YOLO detection disabled or unavailable")
+
+    # YOLO model loaded later to avoid PyAV conflict
     if PREVIEW_MODE:
         print("Controls: any key = next, 'q' = quit, 's' = save, 'v' = toggle viz")
 
@@ -116,35 +132,31 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
     # Batch extract frames
     frame_numbers = [fd['frame_number'] for _, fd in frames_to_process]
     print(f"Batch extracting {len(frame_numbers)} frames...", flush=True)
-    import sys
-    sys.stdout.flush()
+
     try:
+        # Enable limited threading (fixed in video.py) for speed
         frames_cache, (cached_width, cached_height) = batch_extract_frames(
-            video_path, frame_numbers, scale_factor=SECOND_PASS_SCALE
+            video_path, frame_numbers, scale_factor=SECOND_PASS_SCALE,
+            use_threading=True
         )
-        sys.stdout.flush()
-        print("[DEBUG] batch_extract_frames returned OK", flush=True)
-        sys.stdout.flush()
-        with open("debug_checkpoint.txt", "a") as f:
-            f.write("second_pass.py: after batch_extract_frames returned\n")
     except Exception as e:
         print(f"[ERROR] batch_extract_frames failed: {e}", flush=True)
         import traceback
         traceback.print_exc()
         raise
-    
+
     print(f"Extracted {len(frames_cache)} frames into cache ({cached_width}x{cached_height})", flush=True)
-    sys.stdout.flush()
 
     width, height = cached_width, cached_height
     show_viz = PREVIEW_MODE
-    
+
     print("[DEBUG] About to create trackbars...", flush=True)
-    sys.stdout.flush()
     # Create tuning window only when ready to display (after all loading)
     if PREVIEW_MODE:
         create_trackbars('Tuning')
+
         def nothing(x): pass
+
         cv2.createTrackbar('Padding', 'Tuning', DEFAULT_PADDING, 200, nothing)
         cv2.createTrackbar('MinLineLen', 'Tuning', 20, 200, nothing)
         cv2.createTrackbar('MergeGap', 'Tuning', 15, 100, nothing)
@@ -156,23 +168,13 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
     total_rois_passed = 0
     pnp_data_all = {}  # Collect PnP data for all frames
 
-    # YOLO warmup - force initialization with a small test image
-    if yolo_model is not None:
-        import time as _time
-        print("\n[YOLO] Running warmup inference...", flush=True)
-        t_warmup = _time.time()
-        warmup_img = np.zeros((640, 640, 3), dtype=np.uint8)
-        # Run through sliced inference with small image (no slicing needed)
-        _ = run_sliced_inference(warmup_img, model=yolo_model, verbose=False)
-        print(f"[YOLO] Warmup done in {_time.time() - t_warmup:.2f}s", flush=True)
-
     print(f"\n[DEBUG] Starting main processing loop with {len(frames_to_process)} frames...", flush=True)
 
     for frame_idx, frame_data in frames_to_process:
         frame_number = frame_data['frame_number']
         detections = frame_data['detections']
 
-        print(f"\rProcessing frame {frame_idx+1}/{len(all_detections)} "
+        print(f"\rProcessing frame {frame_idx + 1}/{len(all_detections)} "
               f"(frame #{frame_number}) - {len(detections)} ROIs...", end='', flush=True)
 
         frame = frames_cache.get(frame_number)
@@ -182,257 +184,401 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
 
         frame_refined_detections = []
         frame_pnp_data = []  # Collect PnP data for this frame
-        padding = cv2.getTrackbarPos('Padding', 'Tuning') if PREVIEW_MODE else DEFAULT_PADDING
-
-        # Run YOLO sliced inference on full frame if available
-        yolo_detections = []
-        if yolo_model is not None:
-            import time as _time
-            print(f"\n  [DEBUG] Starting YOLO inference for frame {frame_number}...", flush=True)
-            t_yolo_start = _time.time()
-            yolo_detections = run_sliced_inference(
-                frame, model=yolo_model, verbose=False
-            )
-            t_yolo_end = _time.time()
-            print(f"  [DEBUG] YOLO inference took {t_yolo_end - t_yolo_start:.2f}s, found {len(yolo_detections)} detections", flush=True)
+        padding = int(cv2.getTrackbarPos('Padding', 'Tuning') if PREVIEW_MODE else DEFAULT_PADDING)
 
         roi_data_list = []
-
+        
         # Process each ROI
         for i, det in enumerate(detections):
             total_rois_processed += 1
-            x, y, w, h = det['x'], det['y'], det['w'], det['h']
+            x, y, w, h = int(det['x']), int(det['y']), int(det['w']), int(det['h'])
 
             # Extract ROI with padding (expand 15% towards top-right)
-            extra_right = int(w * 0.15)
-            extra_top = int(h * 0.15)
+            extra_right = int(w * 0)
+            extra_top = int(h * 0)
 
-            x1 = max(0, x - padding)
-            y1 = max(0, y - padding - extra_top)
-            x2 = min(width, x + w + padding + extra_right)
-            y2 = min(height, y + h + padding)
+            x1 = int(max(0, x - padding))
+            y1 = int(max(0, y - padding - extra_top))
+            x2 = int(min(width, x + w + padding + extra_right))
+            y2 = int(min(height, y + h + padding))
 
             roi = frame[y1:y2, x1:x2].copy()
+            roi_no_padding = frame[y:y+h, x:x+w].copy()
             if roi.size == 0:
                 continue
 
-            # Process ROI
-            params = get_params_from_trackbars('Tuning') if PREVIEW_MODE else {}
-            result = process_frame_second_pass(roi, params)
+            gray = cv2.cvtColor(roi_no_padding, cv2.COLOR_BGR2GRAY)
 
-            if not result['detections']:
-                continue
-
-            # X-pattern detection
-            gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY) if len(roi.shape) == 3 else roi
-            shi_tomasi_result = detect_x_pattern(gray_roi)
-
-            # Check validation criteria
-            has_4vertex = any(rd['vertices'] == 4 for rd in result['detections'])
-            has_valid_pattern = shi_tomasi_result['is_valid_x_pattern']
-            passed = has_4vertex and has_valid_pattern
-
-            rejection_reason = get_rejection_reason(shi_tomasi_result, result['detections'])
+            # Calculate histogram for ROI
+            hist_roi = cv2.calcHist([gray], [0], None, [256], [0, 256])
             
+            # Calculate histogram for background (non-ROI area)
+            gray_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            mask = np.ones(gray_frame.shape, dtype=np.uint8) * 255
+            mask[y1:y2, x1:x2] = 0  # Zero out ROI area
+            hist_bg = cv2.calcHist([gray_frame], [0], mask, [256], [0, 256])
+            
+            # Draw histograms side by side (non-blocking visualization with OpenCV)
+            if PREVIEW_MODE:
+                hist_img = np.zeros((300, 1024, 3), dtype=np.uint8)  # Wider for side-by-side
+                
+                # ROI histogram (left side, green)
+                hist_roi_flat = hist_roi.flatten()
+                hist_roi_max = hist_roi_flat.max() if hist_roi_flat.max() > 0 else 1
+                hist_roi_norm = (hist_roi_flat / hist_roi_max * 300).astype(int)
+                
+                for j in range(255):
+                    pt1 = (j * 2, 300 - hist_roi_norm[j])
+                    pt2 = ((j + 1) * 2, 300 - hist_roi_norm[j + 1])
+                    cv2.line(hist_img, pt1, pt2, (0, 255, 0), 1)
+                
+                # Background histogram (right side, blue)
+                hist_bg_flat = hist_bg.flatten()
+                hist_bg_max = hist_bg_flat.max() if hist_bg_flat.max() > 0 else 1
+                hist_bg_norm = (hist_bg_flat / hist_bg_max * 300).astype(int)
+                
+                for j in range(255):
+                    pt1 = (j * 2 + 512, 300 - hist_bg_norm[j])
+                    pt2 = ((j + 1) * 2 + 512, 300 - hist_bg_norm[j + 1])
+                    cv2.line(hist_img, pt1, pt2, (255, 0, 0), 1)
+                
+                # Add divider line
+                cv2.line(hist_img, (512, 0), (512, 300), (128, 128, 128), 1)
+                
+                # Labels
+                cv2.putText(hist_img, "ROI Histogram (Green)", (10, 20),
+                           cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 1)
+                cv2.putText(hist_img, "Background Histogram (Blue)", (522, 20),
+                           cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 0, 0), 1)
+                cv2.putText(hist_img, "Bins: 0-255", (10, 40),
+                           cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1)
+                
+                show_image(f'ROI {i} Histogram Comparison', hist_img)
+
+            # 4-vertex detection using Otsu + Convex Hull
+            full_frame_gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+            
+            # Apply Otsu threshold
+            threshold_value, otsu_thresh = cv2.threshold(full_frame_gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+            
+            kernel = np.ones((3,3), np.uint8)
+            otsu_thresh = cv2.morphologyEx(otsu_thresh, cv2.MORPH_OPEN, kernel, iterations=1)
+            contours, _ = cv2.findContours(otsu_thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            
+            # Analyze connected components
+            num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(otsu_thresh, connectivity=8)
+            
+            # Visualize connected components
+            if PREVIEW_MODE:
+                # Create color-coded component visualization
+                component_img = np.zeros((otsu_thresh.shape[0], otsu_thresh.shape[1], 3), dtype=np.uint8)
+                
+                # Generate distinct colors for each component (skip background label 0)
+                colors = np.random.randint(0, 255, size=(num_labels, 3), dtype=np.uint8)
+                colors[0] = [0, 0, 0]  # Background is black
+                
+                # Color each component
+                for label_id in range(1, num_labels):
+                    component_img[labels == label_id] = colors[label_id]
+                
+                # Draw component stats
+                stats_img = component_img.copy()
+                for label_id in range(1, num_labels):
+                    # Stats format: [left, top, width, height, area]
+                    x = int(stats[label_id, 0])  # left
+                    y = int(stats[label_id, 1])  # top
+                    w = int(stats[label_id, 2])  # width
+                    h = int(stats[label_id, 3])  # height
+                    area = int(stats[label_id, 4])  # area
+                    cx, cy = int(centroids[label_id, 0]), int(centroids[label_id, 1])
+                    
+                    # Draw bounding box
+                    cv2.rectangle(stats_img, (x, y), (x + w, y + h), colors[label_id].tolist(), 2)
+                    
+                    # Draw centroid
+                    cv2.circle(stats_img, (cx, cy), 5, colors[label_id].tolist(), -1)
+                    
+                    # Draw label and area
+                    label_text = f"L{label_id}: {area}px"
+                    cv2.putText(stats_img, label_text, (x, y - 5),
+                               cv2.FONT_HERSHEY_SIMPLEX, 0.4, colors[label_id].tolist(), 1)
+                
+                # Highlight the 2 largest components that will be used
+                valid_contours = [cnt for cnt in contours if cv2.contourArea(cnt) >= 40]
+                if valid_contours:
+                    sorted_contours = sorted(valid_contours, key=cv2.contourArea, reverse=True)[:2]
+                    
+                    # Find which components correspond to these contours
+                    for idx, cnt in enumerate(sorted_contours):
+                        # Get a point inside the contour to find its label
+                        M = cv2.moments(cnt)
+                        if M["m00"] != 0:
+                            cx = int(M["m10"] / M["m00"])
+                            cy = int(M["m01"] / M["m00"])
+                            if 0 <= cy < labels.shape[0] and 0 <= cx < labels.shape[1]:
+                                label_id = labels[cy, cx]
+                                if label_id > 0:
+                                    # Draw thick border around selected components
+                                    x = int(stats[label_id, 0])  # left
+                                    y = int(stats[label_id, 1])  # top
+                                    w = int(stats[label_id, 2])  # width
+                                    h = int(stats[label_id, 3])  # height
+                                    cv2.rectangle(stats_img, (x, y), (x + w, y + h), (255, 255, 255), 3)
+                                    cv2.putText(stats_img, f"USED #{idx+1}", (x, y + h + 15),
+                                               cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2)
+                
+                # Add summary text
+                cv2.putText(stats_img, f"Total Components: {num_labels - 1}", (10, 20),
+                           cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+                cv2.putText(stats_img, f"Valid (area>=40): {len(valid_contours)}", (10, 40),
+                           cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+                
+                # Scale up for visibility
+                scale = 2
+                stats_scaled = cv2.resize(stats_img, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
+                show_image(f'ROI {i} Connected Components', stats_scaled)
+            
+            # Initialize result with defaults
+            four_vertex_result = {
+                'corners': None,
+                'tl': None, 'tr': None, 'bl': None, 'br': None,
+            }
+            valid_contours = [cnt for cnt in contours if cv2.contourArea(cnt) >= 40]
+            
+            if not valid_contours:
+                print(f"\n  [ROI {i}] No valid contours (area >= 10)")
+                continue
+            
+            # Sort by area (largest first) and take only the 2 largest
+            valid_contours = sorted(valid_contours, key=cv2.contourArea, reverse=True)[:2]
+            
+            # Combine the two largest contours
+            all_points = np.vstack(valid_contours)
+            
+            # Apply convex hull - wraps around all points, bridging gaps
+            hull = cv2.convexHull(all_points)
+            
+            # Approximate the polygon on the HULL (not the raw contour)
+            perimeter = cv2.arcLength(hull, True)
+            if perimeter == 0:
+                print(f"\n  [ROI {i}] Zero perimeter hull")
+                continue
+            
+            # Try multiple epsilon values if 4% doesn't work
+            epsilons = [0.04, 0.06, 0.08, 0.10]  # Try progressively looser approximations
+            approx = None
+            
+            for eps in epsilons:
+                approx = cv2.approxPolyDP(hull, eps * perimeter, True)
+                if len(approx) == 4:
+                    break
+            
+            if len(approx) != 4:
+                print(f"\n  [ROI {i}] Found {len(approx)} vertices (need 4), perimeter={perimeter:.1f}")
+                # Still show visualization even if not 4 vertices
+                if PREVIEW_MODE:
+                    otsu_display = cv2.cvtColor(otsu_thresh, cv2.COLOR_GRAY2BGR)
+                    cv2.putText(otsu_display, f"Otsu Threshold: {int(threshold_value)}", (10, 30),
+                               cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
+                    cv2.drawContours(otsu_display, contours, -1, (0, 255, 0), 2)
+                    cv2.drawContours(otsu_display, [hull], 0, (255, 255, 0), 1)
+                    cv2.putText(otsu_display, f"Found {len(approx)} vertices (need 4)", (10, 60),
+                               cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
+                    scale = 2
+                    otsu_scaled = cv2.resize(otsu_display, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
+                    show_image(f'ROI {i} Otsu Threshold', otsu_scaled)
+                continue
+            
+            # We have 4 vertices - process them
+            # Reshape to (4, 2) - these are ROI-local coordinates
+            box_roi_local = approx.reshape(-1, 2)
+            
+            # Identify corners by position (using ROI-local coords)
+            corner_ids = identify_corners(box_roi_local)
+            if corner_ids is None:
+                print(f"\n  [ROI {i}] Failed to identify corners from 4 vertices")
+                continue
+            
+            four_vertex_result['tl'] = corner_ids['tl']
+            four_vertex_result['tr'] = corner_ids['tr']
+            four_vertex_result['bl'] = corner_ids['bl']
+            four_vertex_result['br'] = corner_ids['br']
+            four_vertex_result['corners'] = box_roi_local
+            
+            # Visualization (only in preview mode)
+            if PREVIEW_MODE:
+                otsu_display = cv2.cvtColor(otsu_thresh, cv2.COLOR_GRAY2BGR)
+                cv2.putText(otsu_display, f"Otsu Threshold: {int(threshold_value)}", (10, 30),
+                           cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
+                cv2.drawContours(otsu_display, contours, -1, (0, 255, 0), 2)
+                cv2.drawContours(otsu_display, [hull], 0, (255, 255, 0), 1)
+                
+                box = box_roi_local.astype(int)
+                cv2.drawContours(otsu_display, [box], 0, (0, 0, 255), 2)
+                
+                for pt in box:
+                    cv2.circle(otsu_display, tuple(pt), 5, (255, 0, 255), -1)
+                
+                cv2.putText(otsu_display, "4 vertices found!", (10, 60),
+                           cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+                
+                scale = 2
+                otsu_scaled = cv2.resize(otsu_display, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
+                show_image(f'ROI {i} Otsu Threshold', otsu_scaled)
+            
+            # Skip if we didn't find 4 vertices
+            if four_vertex_result['corners'] is None:
+                continue
+            
+            # Use the 4-vertex result (replacing Shi-Tomasi)
+            shi_tomasi_result = four_vertex_result
+
             # PnP pose estimation
             pose_result = None
-            if shi_tomasi_result['is_valid_x_pattern']:
-                try:
-                    # Get corner points in ROI-local coordinates, convert to frame-global
-                    tl = shi_tomasi_result.get('tl')
-                    bl = shi_tomasi_result.get('bl')
-                    br = shi_tomasi_result.get('br')
-                    tr = shi_tomasi_result.get('tr')
-                    
-                    if all(p is not None for p in [tl, bl, br, tr]):
-                        # Convert ROI-local to frame-global coordinates
-                        pnp_img = np.array([
-                            [x1 + tl[0], y1 + tl[1]],
-                            [x1 + bl[0], y1 + bl[1]],
-                            [x1 + br[0], y1 + br[1]],
-                            [x1 + tr[0], y1 + tr[1]]
-                        ], dtype=np.float32)
-                        
-                        # Debug: print corner coordinates
-                        print(f"\n  PnP corners (frame coords): TL={pnp_img[0]}, BR={pnp_img[2]}")
-                        print(f"  ROI: x1={x1}, y1={y1}, size={x2-x1}x{y2-y1}")
-                        print(f"  ROI-local corners: tl={tl}, br={br}")
-                        
-                        # Get camera matrix (for full frame resolution)
-                        camera_matrix = get_camera_matrix(width, height)
-                        # Fisheye distortion coefficients (k1, k2, k3, k4)
-                        fisheye_dist_coeffs = np.zeros((4, 1), dtype=np.float64)
-                        
-                        print(f"  Camera matrix: f={camera_matrix[0,0]:.0f}, cx={camera_matrix[0,2]:.0f}, cy={camera_matrix[1,2]:.0f}")
-                        
-                        # Use fisheye solvePnP - this gave best results (17-27m distances)
-                        obj_pts = TARGET_OBJECT_POINTS.reshape(-1, 1, 3).astype(np.float64)
-                        img_pts = pnp_img.reshape(-1, 1, 2).astype(np.float64)
-                        
-                        retval, rvec, tvec = cv2.fisheye.solvePnP(
-                            obj_pts,
-                            img_pts,
-                            camera_matrix.astype(np.float64),
-                            fisheye_dist_coeffs
-                        )
-                        
-                        if retval:
-                            print(f"  Fisheye PnP tvec: {tvec.flatten()}")
-                            print(f"  Fisheye PnP distance: {np.linalg.norm(tvec):.2f}m")
-                            
-                            R_target_to_cam, _ = cv2.Rodrigues(rvec)
 
-                            target_up = np.array([0, 0, 1], dtype="float32")
-                            grav_vector_computed = -np.dot(R_target_to_cam, target_up)
-                            pose_result = {
-                                'rvec': rvec,
-                                'tvec': tvec,
-                                'distance': np.linalg.norm(tvec),
-                                'grav_vector_computed': grav_vector_computed.tolist(),
-                                'corners': pnp_img  # Store the corner pixels for debugging
-                            }
+            try:
+                # Get corner points in ROI-local coordinates, convert to frame-global
+                tl = shi_tomasi_result.get('tl')
+                bl = shi_tomasi_result.get('bl')
+                br = shi_tomasi_result.get('br')
+                tr = shi_tomasi_result.get('tr')
 
+                if all(p is not None for p in [tl, bl, br, tr]):
+                    # Convert ROI-local to frame-global coordinates
+                    pnp_img = np.array([
+                        [x1 + tl[0], y1 + tl[1]],
+                        [x1 + bl[0], y1 + bl[1]],
+                        [x1 + br[0], y1 + br[1]],
+                        [x1 + tr[0], y1 + tr[1]]
+                    ], dtype=np.float32)
 
-                            
-                except Exception as e:
-                    print(f"PnP failed for ROI {i}: {e}")
+                    # Debug: print corner coordinates
+                    print(f"\n  PnP corners (frame coords): TL={pnp_img[0]}, BR={pnp_img[2]}")
+                    print(f"  ROI: x1={x1}, y1={y1}, size={x2 - x1}x{y2 - y1}")
+                    print(f"  ROI-local corners: tl={tl}, br={br}")
+
+                    # Get camera matrix (for full frame resolution)
+                    camera_matrix = get_camera_matrix(width, height)
+                    # Fisheye distortion coefficients (k1, k2, k3, k4)
+                    fisheye_dist_coeffs = np.zeros((4, 1), dtype=np.float64)
+
+                    print(
+                        f"  Camera matrix: f={camera_matrix[0, 0]:.0f}, cx={camera_matrix[0, 2]:.0f}, cy={camera_matrix[1, 2]:.0f}")
+
+                    # Use fisheye solvePnP - this gave best results (17-27m distances)
+                    obj_pts = TARGET_OBJECT_POINTS.reshape(-1, 1, 3).astype(np.float64)
+                    img_pts = pnp_img.reshape(-1, 1, 2).astype(np.float64)
+
+                    retval, rvec, tvec = cv2.fisheye.solvePnP(
+                        obj_pts,
+                        img_pts,
+                        camera_matrix.astype(np.float64),
+                        fisheye_dist_coeffs
+                    )
+
+                    if retval:
+                        print(f"  Fisheye PnP tvec: {tvec.flatten()}")
+                        print(f"  Fisheye PnP distance: {np.linalg.norm(tvec):.2f}m")
+
+                        R_target_to_cam, _ = cv2.Rodrigues(rvec)
+
+                        target_up = np.array([0, 0, 1], dtype="float32")
+                        grav_vector_computed = -np.dot(R_target_to_cam, target_up)
+                        pose_result = {
+                            'rvec': rvec,
+                            'tvec': tvec,
+                            'distance': np.linalg.norm(tvec),
+                            'grav_vector_computed': grav_vector_computed.tolist(),
+                            'corners': pnp_img  # Store the corner pixels for debugging
+                        }
 
 
 
+            except Exception as e:
+                print(f"PnP failed for ROI {i}: {e}")
 
 
 
+
+            total_rois_passed += 1
 
             # Store ROI data
             roi_data_list.append({
                 'index': i,
                 'roi': roi,
-                'result': result,
                 'det': det,
                 'x1': x1, 'y1': y1, 'x2': x2, 'y2': y2,
                 'shi_tomasi': shi_tomasi_result,
-                'has_valid_pattern': has_valid_pattern,
-                'has_4vertex': has_4vertex,
-                'passed': passed,
-                'rejection_reason': rejection_reason,
-                'pose_result': pose_result 
+                'pose_result': pose_result
             })
 
-            if passed:
-                total_rois_passed += 1
+            # Collect PnP data if available
+            if pose_result is not None and pose_result.get('tvec') is not None:
+                frame_pnp_data.append({
+                    'detection_index': i,
+                    'tvec': pose_result['tvec'].flatten().tolist(),
+                    'distance': float(pose_result['distance'])
+                })
+
+                # Calculate center and bounding box from corners
+                tl = shi_tomasi_result['tl']
+                tr = shi_tomasi_result['tr']
+                bl = shi_tomasi_result['bl']
+                br = shi_tomasi_result['br']
                 
-                # Collect PnP data if available
+                # Center is average of all 4 corners
+                corners_x = [tl[0], tr[0], bl[0], br[0]]
+                corners_y = [tl[1], tr[1], bl[1], br[1]]
+                mid_x_roi = sum(corners_x) / 4
+                mid_y_roi = sum(corners_y) / 4
+                mid_x_full = int(x1 + mid_x_roi)
+                mid_y_full = int(y1 + mid_y_roi)
+                
+                # Bounding box from corner extents
+                box_x = int(min(corners_x))
+                box_y = int(min(corners_y))
+                box_w = int(max(corners_x) - min(corners_x))
+                box_h = int(max(corners_y) - min(corners_y))
+
+                # Create Detection object
+                det = Detection(
+                    x=x1 + box_x,
+                    y=y1 + box_y,
+                    w=box_w,
+                    h=box_h,
+                    method=DetectionMethod.CLASSICAL_CV,
+                    keypoint=Keypoint(x=float(mid_x_full), y=float(mid_y_full)),
+                )
+
+                # Convert to dict and add extra fields
+                full_det = det.to_dict()
+                full_det["center_x"] = mid_x_full
+                full_det["center_y"] = mid_y_full
+
+                # Add PnP pose data if available
                 if pose_result is not None and pose_result.get('tvec') is not None:
-                    frame_pnp_data.append({
-                        'detection_index': i,
-                        'tvec': pose_result['tvec'].flatten().tolist(),
-                        'distance': float(pose_result['distance'])
-                    })
+                    full_det["pnp_tvec"] = pose_result['tvec'].flatten().tolist()
+                    full_det["pnp_distance"] = float(pose_result['distance'])
+                    # Also store the corner pixels used for PnP
+                    pnp_corners = pose_result.get('corners')
+                    if pnp_corners is not None:
+                        full_det["pnp_corners"] = pnp_corners.tolist()
 
-                # Collect refined detections
-                for rd in result['detections']:
-                    if rd['vertices'] != 4:
-                        continue
+                frame_refined_detections.append(full_det)
 
-                    aspect_ratio = float(rd['w']) / rd['h'] if rd['h'] > 0 else 0
-                    extent = rd.get('extent', float(rd['area']) / (rd['w'] * rd['h']) if (rd['w'] * rd['h']) > 0 else 0)
-                    solidity = rd.get('solidity', 0)
-
-                    # Get Shi-Tomasi midpoint in full frame coordinates
-                    shi_mid = shi_tomasi_result.get('mid')
-                    if shi_mid is not None:
-                        mid_x_full = int(x1 + shi_mid[0])
-                        mid_y_full = int(y1 + shi_mid[1])
-                    else:
-                        mid_x_full = x1 + rd['x'] + rd['w'] // 2
-                        mid_y_full = y1 + rd['y'] + rd['h'] // 2
-
-                    full_det = {
-                        "x": x1 + rd['x'],
-                        "y": y1 + rd['y'],
-                        "w": rd['w'],
-                        "h": rd['h'],
-                        "area": rd['area'],
-                        "vertices": rd['vertices'],
-                        "circularity": rd['circularity'],
-                        "aspect_ratio": round(aspect_ratio, 3),
-                        "extent": round(extent, 3),
-                        "solidity": round(solidity, 3),
-                        "center_x": mid_x_full,
-                        "center_y": mid_y_full
-                    }
-                    
-                    # Add PnP pose data if available
-                    if pose_result is not None and pose_result.get('tvec') is not None:
-                        full_det["pnp_tvec"] = pose_result['tvec'].flatten().tolist()
-                        full_det["pnp_distance"] = float(pose_result['distance'])
-                        # Also store the corner pixels used for PnP
-                        pnp_corners = pose_result.get('corners')
-                        if pnp_corners is not None:
-                            full_det["pnp_corners"] = pnp_corners.tolist()
-                    
-                    frame_refined_detections.append(full_det)
-
-
-
-        if not roi_data_list:
-            continue
-
-        passed_rois = [r for r in roi_data_list if r['passed']]
-
-        if passed_rois:
+        if roi_data_list:
             frames_with_valid_detections += 1
-            print(f"\n  >> Found {len(passed_rois)} valid ROI(s) out of {len(roi_data_list)}! "
+            print(f"\n  >> Found {len(roi_data_list)} valid ROI(s) out of {len(detections)}! "
                   f"(Total valid frames: {frames_with_valid_detections})")
         else:
-            print(f"\n  >> {len(roi_data_list)} ROI(s) - ALL REJECTED")
-
-        # Add YOLO detections to refined detections
-        for yolo_det in yolo_detections:
-            x1, y1, x2, y2 = [int(v) for v in yolo_det['bbox']]
-            w, h = x2 - x1, y2 - y1
-            center_x = (x1 + x2) // 2
-            center_y = (y1 + y2) // 2
-            
-            # Use keypoint as center if available
-            kp = yolo_det.get('keypoint')
-            if kp is not None and kp[2] > 0.5:  # visibility > 0.5
-                center_x = int(kp[0])
-                center_y = int(kp[1])
-            
-            yolo_full_det = {
-                "x": x1,
-                "y": y1,
-                "w": w,
-                "h": h,
-                "area": w * h,
-                "vertices": -1,  # Mark as YOLO detection
-                "circularity": 0,
-                "aspect_ratio": round(w / h if h > 0 else 0, 3),
-                "extent": 0,
-                "solidity": 0,
-                "center_x": center_x,
-                "center_y": center_y,
-                "detection_method": "yolo",
-                "yolo_confidence": yolo_det['confidence']
-            }
-            
-            # Add keypoint data
-            if kp is not None:
-                yolo_full_det["yolo_keypoint"] = {
-                    "x": kp[0],
-                    "y": kp[1],
-                    "visibility": kp[2]
-                }
-            
-            frame_refined_detections.append(yolo_full_det)
+            print(f"\n  >> {len(detections)} ROI(s) - ALL REJECTED")
 
         if frame_refined_detections:
             refined_detections.append({
                 "frame_number": frame_number,
                 "detections": frame_refined_detections
             })
-        
+
         # Store PnP data for this frame if any valid poses
         if frame_pnp_data:
             pnp_data_all[frame_number] = frame_pnp_data
@@ -441,15 +587,14 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
         if show_viz:
             _show_second_pass_visualization(
                 frame, roi_data_list, frame_refined_detections,
-                frame_number, frame_idx, len(all_detections), len(detections),
-                yolo_detections=yolo_detections
+                frame_number, frame_idx, len(all_detections), len(detections)
             )
 
             # Handle keyboard input
             quit_requested = _handle_second_pass_keyboard(
                 roi_data_list, refined_detections, output_path,
                 frame_number, frame_idx, len(all_detections), len(detections),
-                frame, frame_refined_detections, yolo_detections
+                frame, frame_refined_detections
             )
             if quit_requested:
                 break
@@ -464,7 +609,8 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
     print("=" * 50)
     print(f"Total frames processed: {len(frames_to_process)}")
     print(f"Total ROIs processed: {total_rois_processed}")
-    print(f"ROIs passing line check: {total_rois_passed} ({100*total_rois_passed/max(1,total_rois_processed):.1f}%)")
+    print(
+        f"ROIs passing line check: {total_rois_passed} ({100 * total_rois_passed / max(1, total_rois_processed):.1f}%)")
     print(f"Frames with valid detections: {frames_with_valid_detections}")
 
     with open(output_path, 'w') as f:
@@ -473,7 +619,7 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
             "total_frames_with_detections": len(refined_detections),
             "detections": refined_detections
         }, f, indent=2)
-    
+
     print(f"Refined detections saved to: {output_path}")
     print(f"(PnP pose data embedded in detections)")
     print("=" * 50)
@@ -482,80 +628,67 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
 
 
 def _show_second_pass_visualization(frame, roi_data_list, refined_detections,
-                                    frame_number, frame_idx, total_frames, num_detections,
-                                    yolo_detections=None):
-    """Show visualization windows for second pass."""
-    if yolo_detections is None:
-        yolo_detections = []
-    # Keep a clean copy before any drawing for analysis
-    frame_clean = frame.copy()
+                                    frame_number, frame_idx, total_frames, num_detections):
+    """Show visualization for second pass - traditional CV detections."""
+    # Start with clean frame
+    display = frame.copy()
     
-    for roi_data in roi_data_list:
-        i = roi_data['index']
+    # Draw refined detections
+    for det in refined_detections:
+        x, y, w, h = det.get('x', 0), det.get('y', 0), det.get('w', 0), det.get('h', 0)
+        cv2.rectangle(display, (x, y), (x + w, y + h), (0, 255, 0), 2)
+        
+        # Draw center point
+        cx = det.get('center_x', x + w // 2)
+        cy = det.get('center_y', y + h // 2)
+        cv2.circle(display, (int(cx), int(cy)), 5, (0, 0, 255), -1)
+    
+    # Add info overlay
+    info_text = f"Frame {frame_number} | Detections: {len(refined_detections)}"
+    cv2.putText(display, info_text, (10, 30), 
+                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
+    
+    # Add legend
+    legend_y = 60
+    cv2.putText(display, "Green box = Detection", (10, legend_y),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
+    cv2.putText(display, "Red dot = Center", (10, legend_y + 20),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 1)
+
+    show_image('Detection View', display)
+    
+    # Also show zoomed ROI if there are detections
+    if roi_data_list:
+        roi_data = roi_data_list[0]  # Show first ROI
         roi = roi_data['roi']
-        result = roi_data['result']
         shi_tomasi = roi_data['shi_tomasi']
-
-        # Draw ROI visualization
-        roi_display = draw_detections_second_pass(roi, result, show_rejected=True)
-
-        # Draw corner visualization
-        corner_display = roi.copy()
-        draw_shi_tomasi_corners(corner_display, shi_tomasi)
-
-        # Draw accepted 4-vertex detections
-        for rd in result['detections']:
-            if rd['vertices'] == 4:
-                rx, ry, rw, rh = rd['x'], rd['y'], rd['w'], rd['h']
-                cv2.rectangle(roi_display, (rx, ry), (rx + rw, ry + rh), (0, 255, 0), 2)
-
+        
+        roi_display = roi.copy()
+        
+        # Draw Shi-Tomasi corners if found
+        tl = shi_tomasi.get('tl')
+        tr = shi_tomasi.get('tr')
+        bl = shi_tomasi.get('bl')
+        br = shi_tomasi.get('br')
+        
+        if all(c is not None for c in [tl, tr, bl, br]):
+            pts = [tl, tr, br, bl]
+            for j in range(4):
+                p1 = (int(pts[j][0]), int(pts[j][1]))
+                p2 = (int(pts[(j+1) % 4][0]), int(pts[(j+1) % 4][1]))
+                cv2.line(roi_display, p1, p2, (0, 255, 0), 2)
+                cv2.circle(roi_display, p1, 4, (0, 255, 0), -1)
+            
+            cx = int(sum(p[0] for p in pts) / 4)
+            cy = int(sum(p[1] for p in pts) / 4)
+            cv2.circle(roi_display, (cx, cy), 5, (0, 0, 255), -1)
+        
+        # Scale up for visibility
         scale = 4
         roi_scaled = cv2.resize(roi_display, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
-        corner_scaled = cv2.resize(corner_display, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
-
-        # Create metrics panel
-        metrics_panel = create_metrics_panel(roi_data, result['detections'])
-        visible_height = max(roi_scaled.shape[0], 700)
-
-        # Store for scrolling
-        roi_data['metrics_panel'] = metrics_panel
-        roi_data['visible_height'] = visible_height
-        roi_data['actual_content_height'] = metrics_panel.shape[0]
-        roi_data['scroll_max'] = max(0, metrics_panel.shape[0] - visible_height)
-        roi_data['scroll_pos'] = 0
         roi_data['roi_scaled'] = roi_scaled
-        roi_data['corner_scaled'] = corner_scaled
-        roi_data['panel_width'] = 300
-
-        # Combine ROI and metrics
-        _update_combined_display(roi_data)
-        show_image(f'ROI {i+1} Corners', corner_scaled)
-
-        binary_scaled = cv2.resize(result['binary'], None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
-        show_image(f'ROI {i+1} Binary', binary_scaled)
-
-        # Draw on main frame
-        det = roi_data['det']
-        x, y, w, h = det['x'], det['y'], det['w'], det['h']
-        x1, y1, x2, y2 = roi_data['x1'], roi_data['y1'], roi_data['x2'], roi_data['y2']
-        cv2.rectangle(frame, (x, y), (x + w, y + h), (255, 255, 0), 2)
-        cv2.rectangle(frame, (x1, y1), (x2, y2), (255, 0, 0), 1)
-
-    # Draw refined detections on main frame
-    for rd in refined_detections:
-        draw_refined_detection(frame, rd)
-
-    # Draw YOLO detections on main frame
-    if yolo_detections:
-        frame = draw_yolo_detections(frame, yolo_detections)
-
-    # Add info overlay
-    yolo_count = len(yolo_detections) if yolo_detections else 0
-    cv2.putText(frame, f"Frame: {frame_number} ({frame_idx+1}/{total_frames}) | "
-               f"Original: {num_detections} | Refined: {len(refined_detections)} | YOLO: {yolo_count}",
-               (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 2)
-
-    show_image('Full Frame', frame)
+        
+        show_image('ROI Detail', roi_scaled)
 
 
 def _update_combined_display(roi_data):
@@ -592,20 +725,16 @@ def _update_combined_display(roi_data):
 
     if scroll_max > 0:
         cv2.putText(combined, f"[Scroll: {scroll_pos}/{scroll_max}] Use W/X keys",
-                   (roi_display.shape[1] + 10, visible_height - 10),
-                   cv2.FONT_HERSHEY_SIMPLEX, 0.4, (100, 100, 255), 1)
+                    (roi_display.shape[1] + 10, visible_height - 10),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.4, (100, 100, 255), 1)
 
-    show_image(f'ROI {i+1}', combined)
-
+    show_image(f'ROI {i + 1}', combined)
 
 
 def _handle_second_pass_keyboard(roi_data_list, refined_detections, output_path,
-                                    frame_number=None, frame_idx=None, total_frames=None, 
-                                    num_detections=None, frame=None, frame_refined_detections=None,
-                                    yolo_detections=None):
+                                 frame_number=None, frame_idx=None, total_frames=None,
+                                 num_detections=None, frame=None, frame_refined_detections=None):
     """Handle keyboard input for second pass. Returns True if quit requested."""
-    if yolo_detections is None:
-        yolo_detections = []
     scroll_step = 50
     reset_redraw()
 
@@ -615,28 +744,22 @@ def _handle_second_pass_keyboard(roi_data_list, refined_detections, output_path,
         # Check for redraw signal (mouse drag/wheel)
         if check_redraw():
             for rd in roi_data_list:
-                _update_combined_display(rd)
-                show_image(f'ROI {rd["index"]+1} Corners', rd['corner_scaled'])
-                binary_scaled = cv2.resize(rd['result']['binary'], None, fx=4, fy=4, interpolation=cv2.INTER_NEAREST)
-                show_image(f'ROI {rd["index"]+1} Binary', binary_scaled)
-            
+                # Just show the ROI scaled image
+                if 'roi_scaled' in rd:
+                    show_image(f'ROI {rd["index"] + 1}', rd['roi_scaled'])
+
             if frame is not None:
                 frame_copy = frame.copy()
-                
-                # Draw YOLO detections first
-                if yolo_detections:
-                    frame_copy = draw_yolo_detections(frame_copy, yolo_detections)
-                
-                # Then draw refined detections on top
+
+                # Draw refined detections
                 for rd_det in frame_refined_detections or []:
                     draw_refined_detection(frame_copy, rd_det)
-                
-                yolo_count = len(yolo_detections) if yolo_detections else 0
-                cv2.putText(frame_copy, f"Frame: {frame_number} ({frame_idx+1}/{total_frames}) | "
-                           f"Original: {num_detections} | Refined: {len(frame_refined_detections or [])} | YOLO: {yolo_count}",
-                           (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 2)
+
+                cv2.putText(frame_copy, f"Frame: {frame_number} ({frame_idx + 1}/{total_frames}) | "
+                                        f"Original: {num_detections} | Refined: {len(frame_refined_detections or [])}",
+                            (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 2)
                 show_image('Full Frame', frame_copy)
-            
+
             reset_redraw()
 
         # Scroll controls
@@ -685,9 +808,9 @@ def _handle_second_pass_keyboard(roi_data_list, refined_detections, output_path,
     for roi_data in roi_data_list:
         i = roi_data['index']
         try:
-            cv2.destroyWindow(f'ROI {i+1}')
-            cv2.destroyWindow(f'ROI {i+1} Corners')
-            cv2.destroyWindow(f'ROI {i+1} Binary')
+            cv2.destroyWindow(f'ROI {i + 1}')
+            cv2.destroyWindow(f'ROI {i + 1} Corners')
+            cv2.destroyWindow(f'ROI {i + 1} Binary')
         except:
             pass
 

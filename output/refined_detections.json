@@ -1,23 +1,96 @@
 {
   "video_path": "C:\\Users\\koala\\Downloads\\100GOPRO\\100GOPRO\\GX010007.MP4",
-  "total_frames_with_detections": 40,
+  "total_frames_with_detections": 50,
   "detections": [
     {
-      "frame_number": 4967,
+      "frame_number": 4536,
       "detections": [
         {
-          "x": 527,
-          "y": 2370,
-          "w": 68,
-          "h": 80,
-          "area": 545,
+          "x": 1597,
+          "y": 1767,
+          "w": 220,
+          "h": 268,
+          "area": 58960,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.814,
-          "aspect_ratio": 0.85,
-          "extent": 0.1,
-          "solidity": 0.145,
-          "center_x": 563,
-          "center_y": 2408
+          "yolo_keypoint": {
+            "x": 1704.0,
+            "y": 1900.0,
+            "visibility": 1.0
+          },
+          "center_x": 1704,
+          "center_y": 1900,
+          "pnp_tvec": [
+            -3.185715443034565,
+            1.061830523070915,
+            4.115909027549283
+          ],
+          "pnp_distance": 5.3119651793640035,
+          "pnp_corners": [
+            [
+              1597.0,
+              1846.0
+            ],
+            [
+              1652.0,
+              2035.0
+            ],
+            [
+              1817.0,
+              1954.0
+            ],
+            [
+              1751.0,
+              1767.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 5014,
+      "detections": [
+        {
+          "x": 2755,
+          "y": 2451,
+          "w": 85,
+          "h": 84,
+          "area": 7140,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 2797.0,
+            "y": 2493.0,
+            "visibility": 1.0
+          },
+          "center_x": 2797,
+          "center_y": 2493,
+          "pnp_tvec": [
+            0.7687046145048534,
+            7.56929975286828,
+            11.225868823365955
+          ],
+          "pnp_distance": 13.561170169736556,
+          "pnp_corners": [
+            [
+              2755.0,
+              2460.0
+            ],
+            [
+              2764.0,
+              2535.0
+            ],
+            [
+              2840.0,
+              2526.0
+            ],
+            [
+              2830.0,
+              2451.0
+            ]
+          ]
         }
       ]
     },
@@ -25,37 +98,183 @@
       "frame_number": 5024,
       "detections": [
         {
-          "x": 1188,
-          "y": 1135,
+          "x": 3282,
+          "y": 2465,
           "w": 77,
-          "h": 74,
-          "area": 586,
+          "h": 81,
+          "area": 6237,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.821,
-          "aspect_ratio": 1.041,
-          "extent": 0.103,
-          "solidity": 0.145,
-          "center_x": 1227,
-          "center_y": 1165
+          "yolo_keypoint": {
+            "x": 3320.0,
+            "y": 2505.0,
+            "visibility": 1.0
+          },
+          "center_x": 3320,
+          "center_y": 2505,
+          "pnp_tvec": [
+            4.841904320735063,
+            7.567581805101562,
+            10.413871029037091
+          ],
+          "pnp_distance": 13.75358286547455,
+          "pnp_corners": [
+            [
+              3282.0,
+              2473.0
+            ],
+            [
+              3287.0,
+              2546.0
+            ],
+            [
+              3359.0,
+              2538.0
+            ],
+            [
+              3354.0,
+              2465.0
+            ]
+          ]
         }
       ]
     },
     {
-      "frame_number": 5114,
+      "frame_number": 5047,
       "detections": [
         {
-          "x": 1146,
-          "y": 1771,
-          "w": 50,
-          "h": 71,
-          "area": 1402,
+          "x": 4276,
+          "y": 2521,
+          "w": 60,
+          "h": 73,
+          "area": 4380,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.81,
-          "aspect_ratio": 0.704,
-          "extent": 0.395,
-          "solidity": 0.655,
-          "center_x": 1168,
-          "center_y": 1806
+          "yolo_keypoint": {
+            "x": 4306.0,
+            "y": 2557.0,
+            "visibility": 1.0
+          },
+          "center_x": 4306,
+          "center_y": 2557,
+          "pnp_tvec": [
+            13.236005965693975,
+            8.41377458401393,
+            6.492413465041051
+          ],
+          "pnp_distance": 16.974536496633174,
+          "pnp_corners": [
+            [
+              4279.0,
+              2526.0
+            ],
+            [
+              4276.0,
+              2594.0
+            ],
+            [
+              4333.0,
+              2589.0
+            ],
+            [
+              4336.0,
+              2521.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 5076,
+      "detections": [
+        {
+          "x": 3823,
+          "y": 1218,
+          "w": 80,
+          "h": 83,
+          "area": 6640,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 3863.0,
+            "y": 1259.0,
+            "visibility": 1.0
+          },
+          "center_x": 3863,
+          "center_y": 1259,
+          "pnp_tvec": [
+            10.468940094000974,
+            -2.4297519425879717,
+            11.60071163947292
+          ],
+          "pnp_distance": 15.813883512170362,
+          "pnp_corners": [
+            [
+              3844.0,
+              1218.0
+            ],
+            [
+              3823.0,
+              1272.0
+            ],
+            [
+              3882.0,
+              1301.0
+            ],
+            [
+              3903.0,
+              1247.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 5086,
+      "detections": [
+        {
+          "x": 4301,
+          "y": 1360,
+          "w": 74,
+          "h": 81,
+          "area": 5994,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 4338.0,
+            "y": 1400.0,
+            "visibility": 1.0
+          },
+          "center_x": 4338,
+          "center_y": 1400,
+          "pnp_tvec": [
+            14.655820335904242,
+            -1.176090637703637,
+            8.950673097743167
+          ],
+          "pnp_distance": 17.2130998895917,
+          "pnp_corners": [
+            [
+              4322.0,
+              1360.0
+            ],
+            [
+              4301.0,
+              1410.0
+            ],
+            [
+              4354.0,
+              1441.0
+            ],
+            [
+              4375.0,
+              1391.0
+            ]
+          ]
         }
       ]
     },
@@ -64,367 +283,1010 @@
       "detections": [
         {
           "x": 2224,
-          "y": 1319,
-          "w": 59,
-          "h": 66,
-          "area": 1724,
-          "vertices": 4,
-          "circularity": 0.821,
-          "aspect_ratio": 0.894,
-          "extent": 0.443,
-          "solidity": 0.638,
-          "center_x": 2250,
-          "center_y": 1351
-        }
-      ]
-    },
-    {
-      "frame_number": 5166,
-      "detections": [
-        {
-          "x": 3343,
-          "y": 1099,
+          "y": 1320,
           "w": 55,
-          "h": 50,
-          "area": 1619,
-          "vertices": 4,
-          "circularity": 0.815,
-          "aspect_ratio": 1.1,
-          "extent": 0.589,
-          "solidity": 0.642,
-          "center_x": 3373,
-          "center_y": 1123
-        }
-      ]
-    },
-    {
-      "frame_number": 5176,
-      "detections": [
-        {
-          "x": 3825,
-          "y": 1060,
-          "w": 53,
-          "h": 50,
-          "area": 441,
-          "vertices": 4,
-          "circularity": 0.827,
-          "aspect_ratio": 1.06,
-          "extent": 0.167,
-          "solidity": 0.189,
-          "center_x": 3854,
-          "center_y": 1084
-        }
-      ]
-    },
-    {
-      "frame_number": 5508,
-      "detections": [
-        {
-          "x": 229,
-          "y": 2554,
-          "w": 38,
-          "h": 55,
-          "area": 1155,
-          "vertices": 4,
-          "circularity": 0.809,
-          "aspect_ratio": 0.691,
-          "extent": 0.553,
-          "solidity": 0.706,
-          "center_x": 248,
-          "center_y": 2575
-        }
-      ]
-    },
-    {
-      "frame_number": 5531,
-      "detections": [
-        {
-          "x": 675,
-          "y": 2401,
-          "w": 52,
-          "h": 65,
-          "area": 1591,
-          "vertices": 4,
-          "circularity": 0.822,
-          "aspect_ratio": 0.8,
-          "extent": 0.471,
-          "solidity": 0.657,
-          "center_x": 699,
-          "center_y": 2435
-        }
-      ]
-    },
-    {
-      "frame_number": 5716,
-      "detections": [
-        {
-          "x": 3936,
-          "y": 2838,
-          "w": 56,
-          "h": 63,
-          "area": 288,
-          "vertices": 4,
-          "circularity": 0.645,
-          "aspect_ratio": 0.889,
-          "extent": 0.082,
-          "solidity": 0.142,
-          "center_x": 3966,
-          "center_y": 2866
-        },
-        {
-          "x": 3952,
-          "y": 2837,
-          "w": 41,
-          "h": 57,
-          "area": 250,
-          "vertices": 4,
-          "circularity": 0.657,
-          "aspect_ratio": 0.719,
-          "extent": 0.107,
-          "solidity": 0.175,
-          "center_x": 3966,
-          "center_y": 2866
-        }
-      ]
-    },
-    {
-      "frame_number": 5740,
-      "detections": [
-        {
-          "x": 4831,
-          "y": 2894,
-          "w": 55,
-          "h": 64,
-          "area": 1584,
-          "vertices": 4,
-          "circularity": 0.826,
-          "aspect_ratio": 0.859,
-          "extent": 0.45,
-          "solidity": 0.62,
-          "center_x": 4858,
-          "center_y": 2925
-        }
-      ]
-    },
-    {
-      "frame_number": 6041,
-      "detections": [
-        {
-          "x": 171,
-          "y": 1027,
-          "w": 51,
           "h": 61,
-          "area": 1562,
+          "area": 3355,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.81,
-          "aspect_ratio": 0.836,
-          "extent": 0.502,
-          "solidity": 0.671,
-          "center_x": 195,
-          "center_y": 1060
+          "yolo_keypoint": {
+            "x": 2251.0,
+            "y": 1350.0,
+            "visibility": 1.0
+          },
+          "center_x": 2251,
+          "center_y": 1350,
+          "pnp_tvec": [
+            -5.155464400740153,
+            -1.8979028039487718,
+            18.968459874115126
+          ],
+          "pnp_distance": 19.7479952966485,
+          "pnp_corners": [
+            [
+              2224.0,
+              1335.0
+            ],
+            [
+              2232.0,
+              1381.0
+            ],
+            [
+              2279.0,
+              1366.0
+            ],
+            [
+              2271.0,
+              1320.0
+            ]
+          ]
         }
       ]
     },
     {
-      "frame_number": 6076,
+      "frame_number": 5194,
       "detections": [
         {
-          "x": 3947,
-          "y": 1827,
-          "w": 62,
-          "h": 81,
-          "area": 399,
+          "x": 4621,
+          "y": 1143,
+          "w": 45,
+          "h": 50,
+          "area": 2250,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.638,
-          "aspect_ratio": 0.765,
-          "extent": 0.079,
-          "solidity": 0.152,
-          "center_x": 3974,
-          "center_y": 1864
-        },
-        {
-          "x": 3935,
-          "y": 1823,
-          "w": 61,
-          "h": 42,
-          "area": 198,
-          "vertices": 4,
-          "circularity": 0.666,
-          "aspect_ratio": 1.452,
-          "extent": 0.077,
-          "solidity": 0.154,
-          "center_x": 3974,
-          "center_y": 1864
-        },
-        {
-          "x": 1736,
-          "y": 743,
-          "w": 83,
-          "h": 67,
-          "area": 595,
-          "vertices": 4,
-          "circularity": 0.807,
-          "aspect_ratio": 1.239,
-          "extent": 0.107,
-          "solidity": 0.135,
-          "center_x": 1777,
-          "center_y": 772
+          "yolo_keypoint": {
+            "x": 4643.0,
+            "y": 1168.0,
+            "visibility": 1.0
+          },
+          "center_x": 4643,
+          "center_y": 1168,
+          "pnp_tvec": [
+            22.47586629135517,
+            -4.006120327143655,
+            8.219455012422404
+          ],
+          "pnp_distance": 24.264645192618516,
+          "pnp_corners": [
+            [
+              4625.0,
+              1143.0
+            ],
+            [
+              4621.0,
+              1180.0
+            ],
+            [
+              4661.0,
+              1193.0
+            ],
+            [
+              4666.0,
+              1156.0
+            ]
+          ]
         }
       ]
     },
     {
-      "frame_number": 6100,
+      "frame_number": 5204,
       "detections": [
         {
-          "x": 5052,
-          "y": 2269,
-          "w": 18,
-          "h": 29,
-          "area": 62,
-          "vertices": 4,
-          "circularity": 0.264,
-          "aspect_ratio": 0.621,
-          "extent": 0.12,
-          "solidity": 0.648,
-          "center_x": 5072,
-          "center_y": 2268
-        },
-        {
-          "x": 5074,
-          "y": 2239,
-          "w": 20,
-          "h": 30,
-          "area": 69,
-          "vertices": 4,
-          "circularity": 0.242,
-          "aspect_ratio": 0.667,
-          "extent": 0.115,
-          "solidity": 0.697,
-          "center_x": 5072,
-          "center_y": 2268
-        },
-        {
-          "x": 5051,
-          "y": 2235,
-          "w": 23,
-          "h": 33,
-          "area": 104,
-          "vertices": 4,
-          "circularity": 0.684,
-          "aspect_ratio": 0.697,
-          "extent": 0.138,
-          "solidity": 0.234,
-          "center_x": 5072,
-          "center_y": 2268
-        }
-      ]
-    },
-    {
-      "frame_number": 6131,
-      "detections": [
-        {
-          "x": 4942,
-          "y": 1481,
-          "w": 56,
-          "h": 78,
-          "area": 1601,
-          "vertices": 4,
-          "circularity": 0.795,
-          "aspect_ratio": 0.718,
-          "extent": 0.367,
-          "solidity": 0.62,
-          "center_x": 4968,
-          "center_y": 1520
-        }
-      ]
-    },
-    {
-      "frame_number": 6213,
-      "detections": [
-        {
-          "x": 4295,
-          "y": 1777,
-          "w": 51,
-          "h": 57,
-          "area": 282,
-          "vertices": 4,
-          "circularity": 0.659,
-          "aspect_ratio": 0.895,
-          "extent": 0.097,
-          "solidity": 0.178,
-          "center_x": 4317,
-          "center_y": 1802
-        },
-        {
-          "x": 4285,
-          "y": 1772,
-          "w": 51,
-          "h": 31,
-          "area": 147,
-          "vertices": 4,
-          "circularity": 0.667,
-          "aspect_ratio": 1.645,
-          "extent": 0.093,
-          "solidity": 0.168,
-          "center_x": 4317,
-          "center_y": 1802
-        }
-      ]
-    },
-    {
-      "frame_number": 6223,
-      "detections": [
-        {
-          "x": 4728,
-          "y": 1971,
-          "w": 51,
-          "h": 61,
-          "area": 1568,
-          "vertices": 4,
-          "circularity": 0.811,
-          "aspect_ratio": 0.836,
-          "extent": 0.504,
-          "solidity": 0.61,
-          "center_x": 4755,
-          "center_y": 2000
-        }
-      ]
-    },
-    {
-      "frame_number": 6488,
-      "detections": [
-        {
-          "x": 104,
-          "y": 2085,
+          "x": 5026,
+          "y": 1289,
           "w": 40,
-          "h": 62,
-          "area": 1119,
+          "h": 51,
+          "area": 2040,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.8,
-          "aspect_ratio": 0.645,
-          "extent": 0.451,
-          "solidity": 0.707,
-          "center_x": 126,
-          "center_y": 2113
+          "yolo_keypoint": {
+            "x": 5045.0,
+            "y": 1314.0,
+            "visibility": 1.0
+          },
+          "center_x": 5045,
+          "center_y": 1314,
+          "pnp_tvec": [
+            27.17807384234023,
+            -2.350512244293106,
+            3.0314151811375742
+          ],
+          "pnp_distance": 27.447442204888624,
+          "pnp_corners": [
+            [
+              5030.0,
+              1289.0
+            ],
+            [
+              5026.0,
+              1323.0
+            ],
+            [
+              5059.0,
+              1340.0
+            ],
+            [
+              5066.0,
+              1305.0
+            ]
+          ]
         }
       ]
     },
     {
-      "frame_number": 6498,
+      "frame_number": 5261,
       "detections": [
         {
-          "x": 70,
-          "y": 1703,
-          "w": 43,
-          "h": 66,
-          "area": 1304,
+          "x": 4521,
+          "y": 2016,
+          "w": 62,
+          "h": 71,
+          "area": 4402,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.81,
-          "aspect_ratio": 0.652,
-          "extent": 0.46,
-          "solidity": 0.684,
-          "center_x": 93,
-          "center_y": 1734
+          "yolo_keypoint": {
+            "x": 4552.0,
+            "y": 2051.0,
+            "visibility": 1.0
+          },
+          "center_x": 4552,
+          "center_y": 2051,
+          "pnp_tvec": [
+            18.52480189006747,
+            5.415880441510646,
+            7.71772211092143
+          ],
+          "pnp_distance": 20.786131929832216,
+          "pnp_corners": [
+            [
+              4521.0,
+              2039.0
+            ],
+            [
+              4544.0,
+              2087.0
+            ],
+            [
+              4583.0,
+              2062.0
+            ],
+            [
+              4560.0,
+              2016.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 5554,
+      "detections": [
+        {
+          "x": 1323,
+          "y": 2322,
+          "w": 66,
+          "h": 71,
+          "area": 4686,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 1356.0,
+            "y": 2358.0,
+            "visibility": 1.0
+          },
+          "center_x": 1356,
+          "center_y": 2358,
+          "pnp_tvec": [
+            -13.088803635411242,
+            8.220162556535815,
+            10.957511707978538
+          ],
+          "pnp_distance": 18.94610556005415,
+          "pnp_corners": [
+            [
+              1337.0,
+              2322.0
+            ],
+            [
+              1323.0,
+              2375.0
+            ],
+            [
+              1375.0,
+              2393.0
+            ],
+            [
+              1389.0,
+              2342.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 5564,
+      "detections": [
+        {
+          "x": 1697,
+          "y": 2309,
+          "w": 74,
+          "h": 73,
+          "area": 5402,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 1734.0,
+            "y": 2345.0,
+            "visibility": 1.0
+          },
+          "center_x": 1734,
+          "center_y": 2345,
+          "pnp_tvec": [
+            -9.086483788592489,
+            7.862613085427714,
+            12.564070002149412
+          ],
+          "pnp_distance": 17.385071963912143,
+          "pnp_corners": [
+            [
+              1714.0,
+              2309.0
+            ],
+            [
+              1697.0,
+              2362.0
+            ],
+            [
+              1754.0,
+              2382.0
+            ],
+            [
+              1771.0,
+              2330.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 5588,
+      "detections": [
+        {
+          "x": 2747,
+          "y": 2251,
+          "w": 80,
+          "h": 77,
+          "area": 6160,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 2787.0,
+            "y": 2290.0,
+            "visibility": 1.0
+          },
+          "center_x": 2787,
+          "center_y": 2290,
+          "pnp_tvec": [
+            1.1409933417790092,
+            7.51917067019014,
+            14.9953442583745
+          ],
+          "pnp_distance": 16.813689149041526,
+          "pnp_corners": [
+            [
+              2771.0,
+              2251.0
+            ],
+            [
+              2747.0,
+              2306.0
+            ],
+            [
+              2804.0,
+              2328.0
+            ],
+            [
+              2827.0,
+              2275.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 5598,
+      "detections": [
+        {
+          "x": 3185,
+          "y": 2224,
+          "w": 78,
+          "h": 76,
+          "area": 5928,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 3223.0,
+            "y": 2262.0,
+            "visibility": 1.0
+          },
+          "center_x": 3223,
+          "center_y": 2262,
+          "pnp_tvec": [
+            5.505387477326857,
+            7.270170755938111,
+            14.506180966212241
+          ],
+          "pnp_distance": 17.13458375101372,
+          "pnp_corners": [
+            [
+              3209.0,
+              2224.0
+            ],
+            [
+              3185.0,
+              2277.0
+            ],
+            [
+              3238.0,
+              2300.0
+            ],
+            [
+              3263.0,
+              2248.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 5621,
+      "detections": [
+        {
+          "x": 4158,
+          "y": 2250,
+          "w": 61,
+          "h": 71,
+          "area": 4331,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 4188.0,
+            "y": 2285.0,
+            "visibility": 1.0
+          },
+          "center_x": 4188,
+          "center_y": 2285,
+          "pnp_tvec": [
+            16.41588705002272,
+            8.14758426198284,
+            10.701779537663482
+          ],
+          "pnp_distance": 21.222454198748245,
+          "pnp_corners": [
+            [
+              4180.0,
+              2250.0
+            ],
+            [
+              4158.0,
+              2297.0
+            ],
+            [
+              4196.0,
+              2321.0
+            ],
+            [
+              4219.0,
+              2275.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 5673,
+      "detections": [
+        {
+          "x": 2073,
+          "y": 2831,
+          "w": 71,
+          "h": 73,
+          "area": 5183,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 2108.0,
+            "y": 2867.0,
+            "visibility": 1.0
+          },
+          "center_x": 2108,
+          "center_y": 2867,
+          "pnp_tvec": [
+            -5.388515105275449,
+            12.513370692350955,
+            10.741143476469658
+          ],
+          "pnp_distance": 17.349141313219977,
+          "pnp_corners": [
+            [
+              2073.0,
+              2848.0
+            ],
+            [
+              2096.0,
+              2904.0
+            ],
+            [
+              2144.0,
+              2885.0
+            ],
+            [
+              2121.0,
+              2831.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 5683,
+      "detections": [
+        {
+          "x": 2492,
+          "y": 2819,
+          "w": 72,
+          "h": 72,
+          "area": 5184,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 2528.0,
+            "y": 2854.0,
+            "visibility": 1.0
+          },
+          "center_x": 2528,
+          "center_y": 2854,
+          "pnp_tvec": [
+            -1.5091489326354826,
+            12.331394397995032,
+            11.42814354142992
+          ],
+          "pnp_distance": 16.88026312304712,
+          "pnp_corners": [
+            [
+              2492.0,
+              2834.0
+            ],
+            [
+              2511.0,
+              2891.0
+            ],
+            [
+              2564.0,
+              2874.0
+            ],
+            [
+              2545.0,
+              2819.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 5706,
+      "detections": [
+        {
+          "x": 3509,
+          "y": 2818,
+          "w": 61,
+          "h": 65,
+          "area": 3965,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 3540.0,
+            "y": 2849.0,
+            "visibility": 1.0
+          },
+          "center_x": 3540,
+          "center_y": 2849,
+          "pnp_tvec": [
+            7.749532134851623,
+            12.075376480209032,
+            9.865128075884686
+          ],
+          "pnp_distance": 17.41237253798263,
+          "pnp_corners": [
+            [
+              3509.0,
+              2824.0
+            ],
+            [
+              3516.0,
+              2883.0
+            ],
+            [
+              3570.0,
+              2874.0
+            ],
+            [
+              3565.0,
+              2818.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 6036,
+      "detections": [
+        {
+          "x": 1681,
+          "y": 1640,
+          "w": 83,
+          "h": 87,
+          "area": 7221,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 1722.0,
+            "y": 1683.0,
+            "visibility": 1.0
+          },
+          "center_x": 1722,
+          "center_y": 1683,
+          "pnp_tvec": [
+            -8.495409545738356,
+            1.4521876987843452,
+            12.436123566007533
+          ],
+          "pnp_distance": 15.130697333941052,
+          "pnp_corners": [
+            [
+              1681.0,
+              1661.0
+            ],
+            [
+              1701.0,
+              1727.0
+            ],
+            [
+              1764.0,
+              1707.0
+            ],
+            [
+              1743.0,
+              1640.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 6046,
+      "detections": [
+        {
+          "x": 2153,
+          "y": 1645,
+          "w": 88,
+          "h": 89,
+          "area": 7832,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 2196.0,
+            "y": 1689.0,
+            "visibility": 1.0
+          },
+          "center_x": 2196,
+          "center_y": 1689,
+          "pnp_tvec": [
+            -4.2330379680033605,
+            1.4365705969961788,
+            13.238049166449503
+          ],
+          "pnp_distance": 13.972411790812865,
+          "pnp_corners": [
+            [
+              2153.0,
+              1665.0
+            ],
+            [
+              2173.0,
+              1734.0
+            ],
+            [
+              2241.0,
+              1715.0
+            ],
+            [
+              2219.0,
+              1645.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 6071,
+      "detections": [
+        {
+          "x": 3655,
+          "y": 1771,
+          "w": 76,
+          "h": 84,
+          "area": 6384,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 3693.0,
+            "y": 1813.0,
+            "visibility": 1.0
+          },
+          "center_x": 3693,
+          "center_y": 1813,
+          "pnp_tvec": [
+            8.198436159502325,
+            2.37720723139428,
+            11.526704564821694
+          ],
+          "pnp_distance": 14.343304633420772,
+          "pnp_corners": [
+            [
+              3655.0,
+              1784.0
+            ],
+            [
+              3670.0,
+              1855.0
+            ],
+            [
+              3731.0,
+              1842.0
+            ],
+            [
+              3717.0,
+              1771.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 6095,
+      "detections": [
+        {
+          "x": 3021,
+          "y": 827,
+          "w": 82,
+          "h": 73,
+          "area": 5986,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 3062.0,
+            "y": 863.0,
+            "visibility": 1.0
+          },
+          "center_x": 3062,
+          "center_y": 863,
+          "pnp_tvec": [
+            3.3191858344217153,
+            -5.835969844645413,
+            13.217666657210962
+          ],
+          "pnp_distance": 14.825054822569218,
+          "pnp_corners": [
+            [
+              3035.0,
+              827.0
+            ],
+            [
+              3021.0,
+              883.0
+            ],
+            [
+              3089.0,
+              900.0
+            ],
+            [
+              3103.0,
+              844.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 6105,
+      "detections": [
+        {
+          "x": 3682,
+          "y": 963,
+          "w": 75,
+          "h": 75,
+          "area": 5625,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 3719.0,
+            "y": 1000.0,
+            "visibility": 1.0
+          },
+          "center_x": 3719,
+          "center_y": 1000,
+          "pnp_tvec": [
+            9.156551556560073,
+            -4.681246819839713,
+            11.859876119548929
+          ],
+          "pnp_distance": 15.697552986604284,
+          "pnp_corners": [
+            [
+              3694.0,
+              963.0
+            ],
+            [
+              3682.0,
+              1016.0
+            ],
+            [
+              3745.0,
+              1038.0
+            ],
+            [
+              3757.0,
+              985.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 6156,
+      "detections": [
+        {
+          "x": 1642,
+          "y": 1979,
+          "w": 71,
+          "h": 82,
+          "area": 5822,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 1677.0,
+            "y": 2019.0,
+            "visibility": 1.0
+          },
+          "center_x": 1677,
+          "center_y": 2019,
+          "pnp_tvec": [
+            -10.04669631149597,
+            5.104180406397081,
+            13.466173744040807
+          ],
+          "pnp_distance": 17.559231181950096,
+          "pnp_corners": [
+            [
+              1642.0,
+              2009.0
+            ],
+            [
+              1667.0,
+              2061.0
+            ],
+            [
+              1713.0,
+              2030.0
+            ],
+            [
+              1687.0,
+              1979.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 6166,
+      "detections": [
+        {
+          "x": 2138,
+          "y": 1808,
+          "w": 75,
+          "h": 82,
+          "area": 6150,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 2175.0,
+            "y": 1849.0,
+            "visibility": 1.0
+          },
+          "center_x": 2175,
+          "center_y": 1849,
+          "pnp_tvec": [
+            -5.1737071116440285,
+            3.4171062135785704,
+            15.515666156785693
+          ],
+          "pnp_distance": 16.708673090367714,
+          "pnp_corners": [
+            [
+              2138.0,
+              1836.0
+            ],
+            [
+              2163.0,
+              1890.0
+            ],
+            [
+              2213.0,
+              1862.0
+            ],
+            [
+              2188.0,
+              1808.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 6193,
+      "detections": [
+        {
+          "x": 3314,
+          "y": 1568,
+          "w": 71,
+          "h": 71,
+          "area": 5041,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 3349.0,
+            "y": 1603.0,
+            "visibility": 1.0
+          },
+          "center_x": 3349,
+          "center_y": 1603,
+          "pnp_tvec": [
+            6.743873478062394,
+            0.9132839429913022,
+            15.795493836886385
+          ],
+          "pnp_distance": 17.199172730098237,
+          "pnp_corners": [
+            [
+              3314.0,
+              1583.0
+            ],
+            [
+              3332.0,
+              1639.0
+            ],
+            [
+              3385.0,
+              1623.0
+            ],
+            [
+              3367.0,
+              1568.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 6218,
+      "detections": [
+        {
+          "x": 4555,
+          "y": 1881,
+          "w": 50,
+          "h": 54,
+          "area": 2700,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 4580.0,
+            "y": 1908.0,
+            "visibility": 1.0
+          },
+          "center_x": 4580,
+          "center_y": 1908,
+          "pnp_tvec": [
+            18.713082536674797,
+            3.813865014962369,
+            7.695951124872669
+          ],
+          "pnp_distance": 20.590111415268883,
+          "pnp_corners": [
+            [
+              4555.0,
+              1881.0
+            ],
+            [
+              4562.0,
+              1934.0
+            ],
+            [
+              4605.0,
+              1935.0
+            ],
+            [
+              4600.0,
+              1883.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 6228,
+      "detections": [
+        {
+          "x": 4946,
+          "y": 2070,
+          "w": 40,
+          "h": 57,
+          "area": 2280,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 4966.0,
+            "y": 2098.0,
+            "visibility": 1.0
+          },
+          "center_x": 4966,
+          "center_y": 2098,
+          "pnp_tvec": [
+            22.423426145687984,
+            5.6544101831807,
+            2.872489033500366
+          ],
+          "pnp_distance": 23.3030810812296,
+          "pnp_corners": [
+            [
+              4946.0,
+              2070.0
+            ],
+            [
+              4949.0,
+              2122.0
+            ],
+            [
+              4986.0,
+              2127.0
+            ],
+            [
+              4986.0,
+              2076.0
+            ]
+          ]
         }
       ]
     },
@@ -434,16 +1296,135 @@
         {
           "x": 583,
           "y": 1389,
-          "w": 56,
-          "h": 73,
-          "area": 1851,
+          "w": 53,
+          "h": 69,
+          "area": 3657,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.821,
-          "aspect_ratio": 0.767,
-          "extent": 0.453,
-          "solidity": 0.652,
-          "center_x": 607,
-          "center_y": 1425
+          "yolo_keypoint": {
+            "x": 609.0,
+            "y": 1423.0,
+            "visibility": 1.0
+          },
+          "center_x": 609,
+          "center_y": 1423,
+          "pnp_tvec": [
+            -21.13377269093687,
+            -0.8975909298634905,
+            6.535301995831122
+          ],
+          "pnp_distance": 22.13938097161428,
+          "pnp_corners": [
+            [
+              583.0,
+              1406.0
+            ],
+            [
+              592.0,
+              1458.0
+            ],
+            [
+              636.0,
+              1441.0
+            ],
+            [
+              626.0,
+              1389.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 6543,
+      "detections": [
+        {
+          "x": 1358,
+          "y": 1264,
+          "w": 67,
+          "h": 74,
+          "area": 4958,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 1391.0,
+            "y": 1301.0,
+            "visibility": 1.0
+          },
+          "center_x": 1391,
+          "center_y": 1301,
+          "pnp_tvec": [
+            -12.652000886916905,
+            -2.095215222610307,
+            12.300284974298727
+          ],
+          "pnp_distance": 17.769638817954718,
+          "pnp_corners": [
+            [
+              1358.0,
+              1279.0
+            ],
+            [
+              1369.0,
+              1338.0
+            ],
+            [
+              1425.0,
+              1323.0
+            ],
+            [
+              1412.0,
+              1264.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 6553,
+      "detections": [
+        {
+          "x": 1802,
+          "y": 1237,
+          "w": 74,
+          "h": 76,
+          "area": 5624,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 1838.0,
+            "y": 1275.0,
+            "visibility": 1.0
+          },
+          "center_x": 1838,
+          "center_y": 1275,
+          "pnp_tvec": [
+            -8.156999757818593,
+            -2.3138023439776214,
+            14.03299445313035
+          ],
+          "pnp_distance": 16.395586590837063,
+          "pnp_corners": [
+            [
+              1802.0,
+              1252.0
+            ],
+            [
+              1815.0,
+              1313.0
+            ],
+            [
+              1876.0,
+              1299.0
+            ],
+            [
+              1862.0,
+              1237.0
+            ]
+          ]
         }
       ]
     },
@@ -452,17 +1433,85 @@
       "detections": [
         {
           "x": 1330,
-          "y": 346,
-          "w": 72,
-          "h": 53,
-          "area": 1916,
+          "y": 347,
+          "w": 69,
+          "h": 48,
+          "area": 3312,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.799,
-          "aspect_ratio": 1.358,
-          "extent": 0.502,
-          "solidity": 0.642,
+          "yolo_keypoint": {
+            "x": 1365.0,
+            "y": 371.0,
+            "visibility": 1.0
+          },
           "center_x": 1365,
-          "center_y": 374
+          "center_y": 371,
+          "pnp_tvec": [
+            -12.947645293012979,
+            -11.333949838076187,
+            9.490220003557706
+          ],
+          "pnp_distance": 19.651061377992672,
+          "pnp_corners": [
+            [
+              1346.0,
+              347.0
+            ],
+            [
+              1330.0,
+              394.0
+            ],
+            [
+              1385.0,
+              395.0
+            ],
+            [
+              1399.0,
+              348.0
+            ]
+          ]
+        },
+        {
+          "x": 3271,
+          "y": 1253,
+          "w": 75,
+          "h": 72,
+          "area": 5400,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 3308.0,
+            "y": 1289.0,
+            "visibility": 1.0
+          },
+          "center_x": 3308,
+          "center_y": 1289,
+          "pnp_tvec": [
+            5.508837032338225,
+            -2.0979742924989635,
+            13.826001641155079
+          ],
+          "pnp_distance": 15.030206351280427,
+          "pnp_corners": [
+            [
+              3271.0,
+              1260.0
+            ],
+            [
+              3284.0,
+              1325.0
+            ],
+            [
+              3346.0,
+              1318.0
+            ],
+            [
+              3332.0,
+              1253.0
+            ]
+          ]
         }
       ]
     },
@@ -471,17 +1520,85 @@
       "detections": [
         {
           "x": 1779,
-          "y": 306,
-          "w": 75,
-          "h": 57,
-          "area": 1985,
+          "y": 307,
+          "w": 72,
+          "h": 52,
+          "area": 3744,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.809,
-          "aspect_ratio": 1.316,
-          "extent": 0.464,
-          "solidity": 0.611,
-          "center_x": 1816,
-          "center_y": 330
+          "yolo_keypoint": {
+            "x": 1815.0,
+            "y": 333.0,
+            "visibility": 1.0
+          },
+          "center_x": 1815,
+          "center_y": 333,
+          "pnp_tvec": [
+            -8.537579688193794,
+            -11.755485086774907,
+            11.560044898849348
+          ],
+          "pnp_distance": 18.566538035429744,
+          "pnp_corners": [
+            [
+              1794.0,
+              307.0
+            ],
+            [
+              1779.0,
+              355.0
+            ],
+            [
+              1837.0,
+              359.0
+            ],
+            [
+              1851.0,
+              311.0
+            ]
+          ]
+        },
+        {
+          "x": 3724,
+          "y": 1303,
+          "w": 65,
+          "h": 69,
+          "area": 4485,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 3756.0,
+            "y": 1337.0,
+            "visibility": 1.0
+          },
+          "center_x": 3756,
+          "center_y": 1337,
+          "pnp_tvec": [
+            9.933081309988976,
+            -1.7290688339950173,
+            12.881512172670371
+          ],
+          "pnp_distance": 16.35815207161861,
+          "pnp_corners": [
+            [
+              3724.0,
+              1308.0
+            ],
+            [
+              3736.0,
+              1372.0
+            ],
+            [
+              3789.0,
+              1366.0
+            ],
+            [
+              3777.0,
+              1303.0
+            ]
+          ]
         }
       ]
     },
@@ -489,18 +1606,86 @@
       "frame_number": 6610,
       "detections": [
         {
-          "x": 4699,
-          "y": 1479,
-          "w": 50,
-          "h": 63,
-          "area": 1051,
+          "x": 2996,
+          "y": 301,
+          "w": 71,
+          "h": 60,
+          "area": 4260,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.801,
-          "aspect_ratio": 0.794,
-          "extent": 0.334,
-          "solidity": 0.405,
-          "center_x": 4719,
-          "center_y": 1509
+          "yolo_keypoint": {
+            "x": 3032.0,
+            "y": 331.0,
+            "visibility": 1.0
+          },
+          "center_x": 3032,
+          "center_y": 331,
+          "pnp_tvec": [
+            3.3735015778020783,
+            -11.508433355053025,
+            12.579068605502313
+          ],
+          "pnp_distance": 17.379802017430006,
+          "pnp_corners": [
+            [
+              3006.0,
+              301.0
+            ],
+            [
+              2996.0,
+              347.0
+            ],
+            [
+              3059.0,
+              361.0
+            ],
+            [
+              3067.0,
+              315.0
+            ]
+          ]
+        },
+        {
+          "x": 4700,
+          "y": 1479,
+          "w": 46,
+          "h": 59,
+          "area": 2714,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 4722.0,
+            "y": 1508.0,
+            "visibility": 1.0
+          },
+          "center_x": 4722,
+          "center_y": 1508,
+          "pnp_tvec": [
+            20.869015096874517,
+            -0.1412533209170559,
+            6.891978708449906
+          ],
+          "pnp_distance": 21.97805983548078,
+          "pnp_corners": [
+            [
+              4700.0,
+              1480.0
+            ],
+            [
+              4706.0,
+              1538.0
+            ],
+            [
+              4746.0,
+              1536.0
+            ],
+            [
+              4738.0,
+              1479.0
+            ]
+          ]
         }
       ]
     },
@@ -508,32 +1693,183 @@
       "frame_number": 6633,
       "detections": [
         {
-          "x": 348,
-          "y": 2549,
-          "w": 50,
-          "h": 76,
-          "area": 1495,
-          "vertices": 4,
-          "circularity": 0.774,
-          "aspect_ratio": 0.658,
-          "extent": 0.393,
-          "solidity": 0.67,
-          "center_x": 373,
-          "center_y": 2582
-        },
-        {
           "x": 4241,
-          "y": 631,
-          "w": 58,
-          "h": 38,
-          "area": 196,
+          "y": 602,
+          "w": 57,
+          "h": 64,
+          "area": 3648,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.653,
-          "aspect_ratio": 1.526,
-          "extent": 0.089,
-          "solidity": 0.151,
-          "center_x": 4271,
-          "center_y": 630
+          "yolo_keypoint": {
+            "x": 4269.0,
+            "y": 633.0,
+            "visibility": 1.0
+          },
+          "center_x": 4269,
+          "center_y": 633,
+          "pnp_tvec": [
+            15.513645569583101,
+            -8.706712755298508,
+            8.680627138204816
+          ],
+          "pnp_distance": 19.794780457849516,
+          "pnp_corners": [
+            [
+              4246.0,
+              602.0
+            ],
+            [
+              4241.0,
+              643.0
+            ],
+            [
+              4292.0,
+              666.0
+            ],
+            [
+              4298.0,
+              624.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 6643,
+      "detections": [
+        {
+          "x": 4699,
+          "y": 792,
+          "w": 50,
+          "h": 64,
+          "area": 3200,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 4723.0,
+            "y": 823.0,
+            "visibility": 1.0
+          },
+          "center_x": 4723,
+          "center_y": 823,
+          "pnp_tvec": [
+            20.072968721144345,
+            -6.8867827655867835,
+            5.308924782193212
+          ],
+          "pnp_distance": 21.87547788011516,
+          "pnp_corners": [
+            [
+              4703.0,
+              792.0
+            ],
+            [
+              4699.0,
+              831.0
+            ],
+            [
+              4744.0,
+              856.0
+            ],
+            [
+              4749.0,
+              816.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 6648,
+      "detections": [
+        {
+          "x": 4943,
+          "y": 938,
+          "w": 45,
+          "h": 64,
+          "area": 2880,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 4965.0,
+            "y": 970.0,
+            "visibility": 1.0
+          },
+          "center_x": 4965,
+          "center_y": 970,
+          "pnp_tvec": [
+            24.334556166818693,
+            -5.89809492970455,
+            3.1565948198586753
+          ],
+          "pnp_distance": 25.23731836968062,
+          "pnp_corners": [
+            [
+              4949.0,
+              938.0
+            ],
+            [
+              4943.0,
+              977.0
+            ],
+            [
+              4982.0,
+              1002.0
+            ],
+            [
+              4988.0,
+              963.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 6700,
+      "detections": [
+        {
+          "x": 3020,
+          "y": 2119,
+          "w": 84,
+          "h": 85,
+          "area": 7140,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 3062.0,
+            "y": 2161.0,
+            "visibility": 1.0
+          },
+          "center_x": 3062,
+          "center_y": 2161,
+          "pnp_tvec": [
+            3.2848002429053174,
+            5.856578808268188,
+            13.671673842100287
+          ],
+          "pnp_distance": 15.231680590729837,
+          "pnp_corners": [
+            [
+              3020.0,
+              2144.0
+            ],
+            [
+              3047.0,
+              2204.0
+            ],
+            [
+              3104.0,
+              2178.0
+            ],
+            [
+              3079.0,
+              2119.0
+            ]
+          ]
         }
       ]
     },
@@ -541,18 +1877,45 @@
       "frame_number": 6994,
       "detections": [
         {
-          "x": 939,
-          "y": 1331,
-          "w": 55,
-          "h": 64,
-          "area": 435,
+          "x": 3003,
+          "y": 1837,
+          "w": 100,
+          "h": 97,
+          "area": 9700,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.788,
-          "aspect_ratio": 0.859,
-          "extent": 0.124,
-          "solidity": 0.163,
-          "center_x": 966,
-          "center_y": 1364
+          "yolo_keypoint": {
+            "x": 3052.0,
+            "y": 1885.0,
+            "visibility": 1.0
+          },
+          "center_x": 3052,
+          "center_y": 1885,
+          "pnp_tvec": [
+            2.71243835657589,
+            2.903651057777832,
+            12.360417804669927
+          ],
+          "pnp_distance": 12.983390913376974,
+          "pnp_corners": [
+            [
+              3003.0,
+              1865.0
+            ],
+            [
+              3033.0,
+              1934.0
+            ],
+            [
+              3103.0,
+              1907.0
+            ],
+            [
+              3071.0,
+              1837.0
+            ]
+          ]
         }
       ]
     },
@@ -560,75 +1923,137 @@
       "frame_number": 7004,
       "detections": [
         {
-          "x": 1373,
-          "y": 1105,
+          "x": 3554,
+          "y": 1800,
+          "w": 91,
+          "h": 91,
+          "area": 8281,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 3599.0,
+            "y": 1845.0,
+            "visibility": 1.0
+          },
+          "center_x": 3599,
+          "center_y": 1845,
+          "pnp_tvec": [
+            7.005770448490545,
+            2.5483604889031044,
+            11.243225237281814
+          ],
+          "pnp_distance": 13.490184375856268,
+          "pnp_corners": [
+            [
+              3554.0,
+              1821.0
+            ],
+            [
+              3579.0,
+              1891.0
+            ],
+            [
+              3645.0,
+              1870.0
+            ],
+            [
+              3620.0,
+              1800.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 7009,
+      "detections": [
+        {
+          "x": 3811,
+          "y": 1800,
+          "w": 84,
+          "h": 87,
+          "area": 7308,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
+          "vertices": 4,
+          "yolo_keypoint": {
+            "x": 3852.0,
+            "y": 1843.0,
+            "visibility": 1.0
+          },
+          "center_x": 3852,
+          "center_y": 1843,
+          "pnp_tvec": [
+            9.193885434202745,
+            2.5774247832839916,
+            10.567753796776753
+          ],
+          "pnp_distance": 14.242474089849045,
+          "pnp_corners": [
+            [
+              3811.0,
+              1818.0
+            ],
+            [
+              3832.0,
+              1887.0
+            ],
+            [
+              3895.0,
+              1869.0
+            ],
+            [
+              3873.0,
+              1800.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame_number": 7060,
+      "detections": [
+        {
+          "x": 4615,
+          "y": 1165,
           "w": 66,
-          "h": 63,
-          "area": 489,
+          "h": 74,
+          "area": 4884,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.795,
-          "aspect_ratio": 1.048,
-          "extent": 0.118,
-          "solidity": 0.153,
-          "center_x": 1404,
-          "center_y": 1137
-        }
-      ]
-    },
-    {
-      "frame_number": 7037,
-      "detections": [
-        {
-          "x": 5033,
-          "y": 2185,
-          "w": 54,
-          "h": 73,
-          "area": 528,
-          "vertices": 4,
-          "circularity": 0.803,
-          "aspect_ratio": 0.74,
-          "extent": 0.134,
-          "solidity": 0.156,
-          "center_x": 5056,
-          "center_y": 2220
-        }
-      ]
-    },
-    {
-      "frame_number": 7084,
-      "detections": [
-        {
-          "x": 1570,
-          "y": 1488,
-          "w": 58,
-          "h": 72,
-          "area": 1619,
-          "vertices": 4,
-          "circularity": 0.821,
-          "aspect_ratio": 0.806,
-          "extent": 0.388,
-          "solidity": 0.648,
-          "center_x": 1601,
-          "center_y": 1521
-        }
-      ]
-    },
-    {
-      "frame_number": 7094,
-      "detections": [
-        {
-          "x": 2085,
-          "y": 1293,
-          "w": 62,
-          "h": 68,
-          "area": 1733,
-          "vertices": 4,
-          "circularity": 0.826,
-          "aspect_ratio": 0.912,
-          "extent": 0.411,
-          "solidity": 0.639,
-          "center_x": 2112,
-          "center_y": 1326
+          "yolo_keypoint": {
+            "x": 4648.0,
+            "y": 1202.0,
+            "visibility": 1.0
+          },
+          "center_x": 4648,
+          "center_y": 1202,
+          "pnp_tvec": [
+            17.189076356004467,
+            -2.861734883207964,
+            6.2578661957618165
+          ],
+          "pnp_distance": 18.515257541778336,
+          "pnp_corners": [
+            [
+              4630.0,
+              1165.0
+            ],
+            [
+              4615.0,
+              1208.0
+            ],
+            [
+              4666.0,
+              1239.0
+            ],
+            [
+              4681.0,
+              1196.0
+            ]
+          ]
         }
       ]
     },
@@ -636,227 +2061,367 @@
       "frame_number": 7117,
       "detections": [
         {
-          "x": 3492,
-          "y": 944,
-          "w": 59,
-          "h": 51,
-          "area": 1651,
+          "x": 3493,
+          "y": 945,
+          "w": 49,
+          "h": 46,
+          "area": 2254,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.827,
-          "aspect_ratio": 1.157,
-          "extent": 0.549,
-          "solidity": 0.64,
-          "center_x": 3524,
-          "center_y": 969
+          "yolo_keypoint": {
+            "x": 3518.0,
+            "y": 968.0,
+            "visibility": 1.0
+          },
+          "center_x": 3518,
+          "center_y": 968,
+          "pnp_tvec": [
+            10.305093741171937,
+            -6.719116188441447,
+            17.494274494226183
+          ],
+          "pnp_distance": 21.386704268013098,
+          "pnp_corners": [
+            [
+              3493.0,
+              948.0
+            ],
+            [
+              3498.0,
+              991.0
+            ],
+            [
+              3542.0,
+              990.0
+            ],
+            [
+              3542.0,
+              945.0
+            ]
+          ]
         }
       ]
     },
     {
-      "frame_number": 7127,
+      "frame_number": 7122,
       "detections": [
         {
-          "x": 4008,
-          "y": 979,
+          "x": 3727,
+          "y": 941,
           "w": 52,
-          "h": 51,
-          "area": 423,
+          "h": 43,
+          "area": 2236,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.816,
-          "aspect_ratio": 1.02,
-          "extent": 0.16,
-          "solidity": 0.184,
-          "center_x": 4036,
-          "center_y": 1003
+          "yolo_keypoint": {
+            "x": 3753.0,
+            "y": 962.0,
+            "visibility": 1.0
+          },
+          "center_x": 3753,
+          "center_y": 962,
+          "pnp_tvec": [
+            12.380469011962811,
+            -6.391384691910941,
+            15.309012842713763
+          ],
+          "pnp_distance": 20.700040711422282,
+          "pnp_corners": [
+            [
+              3727.0,
+              941.0
+            ],
+            [
+              3731.0,
+              984.0
+            ],
+            [
+              3779.0,
+              984.0
+            ],
+            [
+              3776.0,
+              941.0
+            ]
+          ]
         }
       ]
     },
     {
-      "frame_number": 7217,
+      "frame_number": 7534,
       "detections": [
         {
-          "x": 4782,
-          "y": 2062,
-          "w": 54,
+          "x": 1657,
+          "y": 2158,
+          "w": 69,
           "h": 70,
-          "area": 1436,
+          "area": 4830,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.827,
-          "aspect_ratio": 0.771,
-          "extent": 0.38,
-          "solidity": 0.641,
-          "center_x": 4809,
-          "center_y": 2098
+          "yolo_keypoint": {
+            "x": 1691.0,
+            "y": 2193.0,
+            "visibility": 1.0
+          },
+          "center_x": 1691,
+          "center_y": 2193,
+          "pnp_tvec": [
+            -9.081758810983024,
+            6.080660851369876,
+            12.18344756521899
+          ],
+          "pnp_distance": 16.367320308000654,
+          "pnp_corners": [
+            [
+              1664.0,
+              2158.0
+            ],
+            [
+              1657.0,
+              2218.0
+            ],
+            [
+              1718.0,
+              2228.0
+            ],
+            [
+              1726.0,
+              2169.0
+            ]
+          ]
         }
       ]
     },
     {
-      "frame_number": 7421,
+      "frame_number": 7544,
       "detections": [
         {
-          "x": 343,
-          "y": 2907,
-          "w": 50,
-          "h": 60,
-          "area": 1155,
+          "x": 2039,
+          "y": 2195,
+          "w": 75,
+          "h": 74,
+          "area": 5550,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.823,
-          "aspect_ratio": 0.833,
-          "extent": 0.385,
-          "solidity": 0.673,
-          "center_x": 365,
-          "center_y": 2937
+          "yolo_keypoint": {
+            "x": 2076.0,
+            "y": 2232.0,
+            "visibility": 1.0
+          },
+          "center_x": 2076,
+          "center_y": 2232,
+          "pnp_tvec": [
+            -5.503128004813626,
+            6.3590975821275455,
+            13.177512820950932
+          ],
+          "pnp_distance": 15.632318575397273,
+          "pnp_corners": [
+            [
+              2049.0,
+              2195.0
+            ],
+            [
+              2039.0,
+              2257.0
+            ],
+            [
+              2103.0,
+              2269.0
+            ],
+            [
+              2114.0,
+              2208.0
+            ]
+          ]
         }
       ]
     },
     {
-      "frame_number": 7482,
+      "frame_number": 7549,
       "detections": [
         {
-          "x": 218,
-          "y": 2384,
-          "w": 43,
-          "h": 54,
-          "area": 1405,
+          "x": 2274,
+          "y": 2239,
+          "w": 80,
+          "h": 77,
+          "area": 6160,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.804,
-          "aspect_ratio": 0.796,
-          "extent": 0.605,
-          "solidity": 0.689,
-          "center_x": 238,
-          "center_y": 2405
+          "yolo_keypoint": {
+            "x": 2314.0,
+            "y": 2278.0,
+            "visibility": 1.0
+          },
+          "center_x": 2314,
+          "center_y": 2278,
+          "pnp_tvec": [
+            -3.2595203965785435,
+            6.588345983327692,
+            13.150205609264914
+          ],
+          "pnp_distance": 15.065147977291298,
+          "pnp_corners": [
+            [
+              2287.0,
+              2239.0
+            ],
+            [
+              2274.0,
+              2303.0
+            ],
+            [
+              2341.0,
+              2316.0
+            ],
+            [
+              2354.0,
+              2255.0
+            ]
+          ]
         }
       ]
     },
     {
-      "frame_number": 7506,
+      "frame_number": 7572,
       "detections": [
         {
-          "x": 779,
-          "y": 2232,
-          "w": 51,
-          "h": 64,
-          "area": 475,
+          "x": 3037,
+          "y": 2417,
+          "w": 87,
+          "h": 83,
+          "area": 7221,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.81,
-          "aspect_ratio": 0.797,
-          "extent": 0.146,
-          "solidity": 0.163,
-          "center_x": 803,
-          "center_y": 2266
+          "yolo_keypoint": {
+            "x": 3080.0,
+            "y": 2458.0,
+            "visibility": 1.0
+          },
+          "center_x": 3080,
+          "center_y": 2458,
+          "pnp_tvec": [
+            3.4968391016593583,
+            7.9935146056959905,
+            12.292325249336509
+          ],
+          "pnp_distance": 15.073998125575205,
+          "pnp_corners": [
+            [
+              3060.0,
+              2417.0
+            ],
+            [
+              3037.0,
+              2478.0
+            ],
+            [
+              3101.0,
+              2500.0
+            ],
+            [
+              3124.0,
+              2439.0
+            ]
+          ]
         }
       ]
     },
     {
-      "frame_number": 7539,
+      "frame_number": 7596,
       "detections": [
         {
-          "x": 1847,
-          "y": 2170,
-          "w": 76,
-          "h": 76,
-          "area": 585,
+          "x": 3761,
+          "y": 2777,
+          "w": 89,
+          "h": 91,
+          "area": 8099,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.818,
-          "aspect_ratio": 1.0,
-          "extent": 0.101,
-          "solidity": 0.132,
-          "center_x": 1883,
-          "center_y": 2210
+          "yolo_keypoint": {
+            "x": 3805.0,
+            "y": 2822.0,
+            "visibility": 1.0
+          },
+          "center_x": 3805,
+          "center_y": 2822,
+          "pnp_tvec": [
+            8.756675312776405,
+            9.862587463992897,
+            7.541274207097644
+          ],
+          "pnp_distance": 15.192788114264406,
+          "pnp_corners": [
+            [
+              3796.0,
+              2777.0
+            ],
+            [
+              3761.0,
+              2833.0
+            ],
+            [
+              3815.0,
+              2868.0
+            ],
+            [
+              3850.0,
+              2813.0
+            ]
+          ]
         }
       ]
     },
     {
-      "frame_number": 7624,
+      "frame_number": 7781,
       "detections": [
         {
-          "x": 204,
-          "y": 1970,
-          "w": 31,
-          "h": 63,
-          "area": 1109,
+          "x": 2410,
+          "y": 2442,
+          "w": 150,
+          "h": 145,
+          "area": 21750,
+          "confidence": 1.0,
+          "detection_method": "classical_cv",
           "vertices": 4,
-          "circularity": 0.736,
-          "aspect_ratio": 0.492,
-          "extent": 0.568,
-          "solidity": 0.728,
-          "center_x": 222,
-          "center_y": 1999
-        }
-      ]
-    },
-    {
-      "frame_number": 7634,
-      "detections": [
-        {
-          "x": 428,
-          "y": 1634,
-          "w": 37,
-          "h": 61,
-          "area": 1136,
-          "vertices": 4,
-          "circularity": 0.755,
-          "aspect_ratio": 0.607,
-          "extent": 0.503,
-          "solidity": 0.701,
-          "center_x": 444,
-          "center_y": 1664
-        }
-      ]
-    },
-    {
-      "frame_number": 7657,
-      "detections": [
-        {
-          "x": 1258,
-          "y": 825,
-          "w": 56,
-          "h": 52,
-          "area": 365,
-          "vertices": 4,
-          "circularity": 0.756,
-          "aspect_ratio": 1.077,
-          "extent": 0.125,
-          "solidity": 0.197,
-          "center_x": 1283,
-          "center_y": 850
-        }
-      ]
-    },
-    {
-      "frame_number": 7686,
-      "detections": [
-        {
-          "x": 2584,
-          "y": 183,
-          "w": 66,
-          "h": 40,
-          "area": 1229,
-          "vertices": 4,
-          "circularity": 0.767,
-          "aspect_ratio": 1.65,
-          "extent": 0.466,
-          "solidity": 0.69,
-          "center_x": 2612,
-          "center_y": 201
-        }
-      ]
-    },
-    {
-      "frame_number": 7696,
-      "detections": [
-        {
-          "x": 3103,
-          "y": 53,
-          "w": 66,
-          "h": 39,
-          "area": 1136,
-          "vertices": 4,
-          "circularity": 0.768,
-          "aspect_ratio": 1.692,
-          "extent": 0.442,
-          "solidity": 0.693,
-          "center_x": 3131,
-          "center_y": 70
+          "yolo_keypoint": {
+            "x": 2485.0,
+            "y": 2514.0,
+            "visibility": 1.0
+          },
+          "center_x": 2485,
+          "center_y": 2514,
+          "pnp_tvec": [
+            -1.0604279807942587,
+            4.950776280561421,
+            7.5001581466337495
+          ],
+          "pnp_distance": 9.04914722540956,
+          "pnp_corners": [
+            [
+              2453.0,
+              2442.0
+            ],
+            [
+              2410.0,
+              2541.0
+            ],
+            [
+              2517.0,
+              2587.0
+            ],
+            [
+              2560.0,
+              2486.0
+            ]
+          ]
         }
       ]
     }

@@ -26,7 +26,7 @@ REFINED_PATH = OUTPUT_DIR / "refined_detections.json"
 
 # ============== RUN MODE ==============
 # Options: 'first', 'second', 'both'
-RUN_MODE = 'first'
+RUN_MODE = 'second'
 
 # ============== PREVIEW MODE ==============
 # Set to False to skip all preview windows and debug displays for faster processing
@@ -54,21 +54,21 @@ DIAGONAL_MID_THRESHOLD_PX = 15  # Max distance from diagonal intersection to mid
 
 # ============== YOLO DETECTION ==============
 # Enable YOLO-based detection in second pass
-USE_YOLO_DETECTION = True
+USE_YOLO_DETECTION = False  # Disabled - using traditional CV in second pass
 
 # Path to trained YOLO-OBB model (Oriented Bounding Box)
 # OBB outputs: (cx, cy, w, h, angle) - rotated boxes for better target fitting
-YOLO_MODEL_PATH = PROJECT_ROOT / "scripts" / "yolo_model" / "obb_run01-20260105T005701Z-3-001" / "obb_run01" / "weights" / "best.pt"
-#YOLO_ONNX_PATH = PROJECT_ROOT / "scripts" / "yolo_model" / "obb_run01-20260105T005701Z-3-001" / "obb_run01" / "weights" / "best.onnx"
-YOLO_ONNX_PATH = PROJECT_ROOT / "scripts" / "yolo_model" / "best - Copy.onnx"
+YOLO_MODEL_PATH = PROJECT_ROOT / "scripts" / "yolo_model" / "obb_run01_optimized" / "obb_run01_optimized" / "weights" / "best.pt"
+# Fresh export with default params
+YOLO_ONNX_PATH = PROJECT_ROOT / "scripts" / "yolo_model" / "obb_run01_optimized" / "obb_run01_optimized" / "weights" / "best.onnx"
 # Slicing parameters for high-resolution inference
 YOLO_SLICE_SIZE = 1280  # Tile size (matches training imgsz)
 YOLO_SLICE_OVERLAP = 0.0  # No overlap needed for single pass
-YOLO_CONFIDENCE = 0.25  # Confidence threshold for detections
+YOLO_CONFIDENCE = 0.5  # Confidence threshold for detections
 YOLO_IOU_THRESHOLD = 0.5  # IoU threshold for NMS merging
 
 # ============== DETECTION CROP SAVING ==============
 # Save cropped detection images for review
-SAVE_DETECTION_CROPS = False
+SAVE_DETECTION_CROPS = True
 DETECTION_CROPS_DIR = OUTPUT_DIR / "detection_crops"
 

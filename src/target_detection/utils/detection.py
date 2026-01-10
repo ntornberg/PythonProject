@@ -5,6 +5,8 @@ Shared detection utilities for first and second pass processing
 import cv2
 import numpy as np
 
+# YOLO model is loaded lazily in second_pass.py, not here
+# to avoid duplicate loading and hangs
 
 def angle_between_vectors(v1, v2):
     """Calculate angle between two vectors"""
@@ -36,11 +38,8 @@ def has_parallel_edges(approx, tolerance=15):
 
 
 # Line profiler decorator - no-op if not running under kernprof
-try:
-    profile
-except NameError:
-    def profile(func):
-        return func
+import builtins
+profile = getattr(builtins, "profile", lambda f: f)
 
 
 @profile
@@ -101,19 +100,12 @@ def process_frame(frame, params, fast_mode=False):
     # Results
     detections = []
     
-    # Only track these in non-fast mode
-    if fast_mode:
-        rejected_area_contours = None
-        rejected_extent_contours = None
-        rejected_vertices_contours = None
-        rejected_parallel_contours = None
-        passed_contours = None
-    else:
-        rejected_area_contours = []
-        rejected_extent_contours = []
-        rejected_vertices_contours = []
-        rejected_parallel_contours = []
-        passed_contours = []
+    # Track these for visualization (always initialize to avoid lint errors)
+    rejected_area_contours = []
+    rejected_extent_contours = []
+    rejected_vertices_contours = []
+    rejected_parallel_contours = []
+    passed_contours = []
 
     for cnt in contours:
         area = cv2.contourArea(cnt)
@@ -321,121 +313,13 @@ def process_frame_second_pass(frame, params):
         blur_size, k_size, open_k_size, alpha, thresh_val,
         min_area, max_area
     """
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
-    # Median blur
-    blur_size = params.get('blur_size', 3)
-    blur_size = max(3, blur_size if blur_size % 2 != 0 else blur_size + 1)
-    blur = cv2.medianBlur(gray, blur_size)
 
-    # Morphological Gradient
-    k_size = params.get('k_size', 3)
-    k_size = max(3, k_size if k_size % 2 != 0 else k_size + 1)
-    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (k_size, k_size))
-    gradient = cv2.morphologyEx(blur, cv2.MORPH_GRADIENT, kernel)
-
-    # Morphological opening to clean noise
-    open_k_size = params.get('open_k_size', 2)
-    open_k_size = max(2, open_k_size)
-    clean_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (open_k_size, open_k_size))
-    gradient_clean = cv2.morphologyEx(gradient, cv2.MORPH_OPEN, clean_kernel)
-
-    # Boost contrast
-    alpha = params.get('alpha', 4)
-    boosted_gradient = cv2.convertScaleAbs(gradient_clean, alpha=alpha, beta=0)
-
-    # Threshold the gradient
-    thresh_val = params.get('thresh_val', 220)
-    _, binary = cv2.threshold(boosted_gradient, thresh_val, 255, cv2.THRESH_BINARY)
-
-    # Find contours
-    contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-
-    # Get filter params - only use area for basic noise filter
-    min_area = params.get('min_area', 60)  # Lower threshold for second pass
-    max_area = params.get('max_area', 5000)  # Higher threshold for second pass
-
-    # Results - track all candidates
-    all_candidates = []
-    rejected_area_contours = []
-    passed_contours = []
-
-    for cnt in contours:
-        area = cv2.contourArea(cnt)
-
-        # Only filter by area (basic noise filter)
-        if area < min_area or area > max_area:
-            rejected_area_contours.append((cnt, area))
-            continue
-
-        # Get bounding rect
-        x, y, w, h = cv2.boundingRect(cnt)
-        rect_area = w * h
-
-        # Calculate ALL metrics (no filtering)
-        extent = float(area) / rect_area if rect_area > 0 else 0
-        aspect_ratio = float(w) / h if h > 0 else 0
-
-        # Compute convex hull
-        hull = cv2.convexHull(cnt)
-        hull_area = cv2.contourArea(hull)
-        if hull_area == 0:
-            continue
-
-        # Calculate circularity
-        perimeter = cv2.arcLength(hull, True)
-        if perimeter == 0:
-            continue
-        circularity = (4 * np.pi * hull_area) / (perimeter * perimeter)
-
-        # Calculate solidity
-        solidity = float(area) / hull_area if hull_area > 0 else 0
-
-        # Approximate the hull to get vertices
-        epsilon = 0.02 * cv2.arcLength(hull, True)
-        approx = cv2.approxPolyDP(hull, epsilon, True)
-
-        # Only process convex hulls with 4 vertices
-        if len(approx) != 4:
-            continue
-
-        # Check for parallel edges
-        parallel_tolerance = params.get('parallel_tolerance', 15)
-        has_parallel = has_parallel_edges(approx, parallel_tolerance)
-
-        # Create detection with ALL metrics
-        detection = {
-            "x": x,
-            "y": y,
-            "w": w,
-            "h": h,
-            "area": int(area),
-            "hull_area": int(hull_area),
-            "vertices": len(approx),
-            "circularity": round(circularity, 3),
-            "extent": round(extent, 3),
-            "solidity": round(solidity, 3),
-            "aspect_ratio": round(aspect_ratio, 3),
-            "has_parallel": has_parallel
-        }
-
-        all_candidates.append(detection)
-        passed_contours.append((hull, approx, detection))
 
     # Return all data for visualization
+    # Note: YOLO detection is handled separately in second_pass.py
     return {
-        'detections': all_candidates,  # All candidates (not filtered by extent/vertices)
-        'passed_contours': passed_contours,
-        'rejected_area': rejected_area_contours,
-        'rejected_extent': [],  # Not used in second pass
-        'rejected_vertices': [],  # Not used in second pass
-        'rejected_parallel': [],  # Not used in second pass
-        'gray': gray,
-        'blur': blur,
-        'gradient': gradient,
-        'gradient_clean': gradient_clean,
-        'boosted_gradient': boosted_gradient,
-        'binary': binary
+        'detections': []
     }
 
 

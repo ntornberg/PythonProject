@@ -14,11 +14,11 @@ import threading
 from queue import Queue
 from typing import List, Dict, Optional, Any
 
+from .detection import Detection, FrameDetections, DetectionMethod
+
 # Line profiler decorator (no-op if not profiling)
-try:
-    profile
-except NameError:
-    def profile(func): return func
+import builtins
+profile = getattr(builtins, "profile", lambda f: f)
 
 from .config import (
     VIDEO_PATH, TELEMETRY_PATH, DETECTIONS_PATH,
@@ -31,8 +31,7 @@ from .visualization import (
     draw_first_pass_overlay, show_image, reset_redraw
 )
 from .yolo_detector import (
-    is_yolo_available, load_yolo_model, run_sliced_inference, draw_yolo_detections,
-    save_detection_crops
+    is_yolo_available, load_yolo_model, run_sliced_inference, draw_yolo_detections
 )
 from .template_tracker import TemplateTracker
 
@@ -66,11 +65,11 @@ class FirstPassDetector:
         self.frame_skip = frame_skip
         self.start_time = start_time
         
-        # Template matching tracker
+        # Template tracker - better for high-contrast targets at low resolution
         self.tracker = TemplateTracker(
-            search_margin=150,  # Search 150px around last position
-            min_confidence=0.4,  # Lower threshold for matching
-            max_frames_lost=15   # Keep tracks for 15 frames if lost
+            search_margin=200,  # Larger search window for fast motion
+            min_confidence=0.7,  # Lower threshold - targets are distinctive
+            max_frames_lost=4   # Keep tracks longer before giving up
         )
         self.state = "SEARCH"
         self.search_frame = 0
@@ -138,55 +137,60 @@ class FirstPassDetector:
         """
         yolo_detections = run_sliced_inference(frame, model=self.yolo_model, verbose=False)
         
-        # Convert YOLO OBB detections to standard format
-        frame_detections = []
-        for yolo_det in yolo_detections:
-            x1, y1, x2, y2 = yolo_det['bbox']
-            w = x2 - x1
-            h = y2 - y1
-            
-            det = {
-                "x": int(x1),
-                "y": int(y1),
-                "w": int(w),
-                "h": int(h),
-                "area": int(w * h),
-                "vertices": 4,
-                "detection_method": "yolo_obb",
-                "yolo_confidence": yolo_det['confidence']
-            }
-            
-            # Extract OBB data (oriented bounding box)
-            obb = yolo_det.get('obb')
-            if obb:
-                det["obb"] = {
-                    "cx": obb['cx'],
-                    "cy": obb['cy'],
-                    "w": obb['w'],
-                    "h": obb['h'],
-                    "angle": obb['angle'],
-                    "corners": obb['corners']
-                }
-                # Use OBB center as the target point (replaces keypoint)
-                det["yolo_keypoint"] = {
-                    "x": obb['cx'],
-                    "y": obb['cy'],
-                    "visibility": 1.0
-                }
-            frame_detections.append(det)
+        # Convert YOLO OBB detections to Detection objects
+        frame_detections = [Detection.from_yolo(yolo_det) for yolo_det in yolo_detections]
         
         return frame_detections, yolo_detections
     
+    def _save_crops(self, frame: np.ndarray, detections: List[Detection],
+                    frame_id: int, padding: int = 20, is_yolo: bool = False):
+        """Save cropped regions of tracked detections for review.
+        
+        Args:
+            frame: Source image (BGR, at processing resolution)
+            detections: List of Detection objects
+            frame_id: Frame number for filename
+            padding: Pixels to add around each detection
+            is_yolo: Whether these are YOLO detections (affects filename)
+        """
+        from pathlib import Path
+        
+        output_path = Path(DETECTION_CROPS_DIR)
+        output_path.mkdir(parents=True, exist_ok=True)
+        
+        h, w = frame.shape[:2]
+        
+        for i, det in enumerate(detections):
+            x1, y1 = det.x, det.y
+            x2, y2 = x1 + det.w, y1 + det.h
+            
+            # Add padding (clamped to image bounds)
+            x1 = max(0, x1 - padding)
+            y1 = max(0, y1 - padding)
+            x2 = min(w, x2 + padding)
+            y2 = min(h, y2 + padding)
+            
+            crop = frame[y1:y2, x1:x2]
+            
+            track_id = det.track_id if det.track_id is not None else i
+            conf = det.confidence
+            if is_yolo:
+                filename = f"det_frame{frame_id:06d}_id{track_id}_yolo_conf{conf:.2f}.jpg"
+            else:
+                filename = f"track_frame{frame_id:06d}_id{track_id}_conf{conf:.2f}.jpg"
+            filepath = output_path / filename
+            cv2.imwrite(str(filepath), crop)
+    
     @profile
     def _visualize(self, frame, current_idx: int, frames_decoded: int, 
-                    tracked_detections: List[Dict], yolo_detections: List[Dict]) -> bool:
+                    tracked_detections: List[Detection], yolo_detections: List[Dict]) -> bool:
         """Show preview visualization.
         
         Args:
             frame: BGR frame
             current_idx: Current frame index
             frames_decoded: Total frames decoded
-            tracked_detections: Confirmed ByteTrack detections
+            tracked_detections: Confirmed tracked detections
             yolo_detections: Raw YOLO detections for drawing
             
         Returns:
@@ -200,9 +204,9 @@ class FirstPassDetector:
         
         # Draw template-tracked targets in green
         for det in tracked_detections:
-            x, y, w, h = det['x'], det['y'], det['w'], det['h']
-            track_id = det.get('track_id', 0)
-            confidence = det.get('confidence', 1.0)
+            x, y, w, h = det.x, det.y, det.w, det.h
+            track_id = det.track_id or 0
+            confidence = det.confidence
             
             # Color based on confidence (green = high, yellow = low)
             if confidence >= 0.6:
@@ -361,10 +365,10 @@ class FirstPassDetector:
                     if frame_detections:
                         # Save detection crops for review
                         if SAVE_DETECTION_CROPS:
-                            save_detection_crops(
-                                frame, yolo_detections,
-                                output_dir=str(DETECTION_CROPS_DIR),
-                                frame_id=current_idx
+                            self._save_crops(
+                                frame, frame_detections,
+                                frame_id=current_idx,
+                                is_yolo=True
                             )
                         
                         # Create templates from YOLO detections
@@ -386,66 +390,30 @@ class FirstPassDetector:
             
             # Build tracked detections from active tracks (at processing resolution)
             for track in self.tracker.get_active_tracks():
-                x, y, w, h = track.get_bbox()
-                cx, cy = track.get_center()
-                
-                tracked_detections.append({
-                    "x": x,
-                    "y": y,
-                    "w": w,
-                    "h": h,
-                    "area": w * h,
-                    "vertices": 4,
-                    "detection_method": "template_match",
-                    "track_id": track.track_id,
-                    "confidence": track.confidence,
-                    "state": self.state,
-                    "yolo_keypoint": {"x": float(cx), "y": float(cy), "visibility": 1.0}
-                })
-            
+                tracked_detections.append(Detection.from_track(track, state=self.state))
+
             # Use tracked detections for output
             frame_detections = tracked_detections
+
+            if SAVE_DETECTION_CROPS and frame_detections:
+                self._save_crops(
+                    frame, frame_detections,
+                    frame_id=current_idx
+                )
             
             # Only save detections for GPS frames (scale up to original resolution)
             is_gps_frame = current_idx in gps_frames_set
             if is_gps_frame and frame_detections:
-                # Scale coordinates back to original resolution
-                scaled_detections = []
-                for det in frame_detections:
-                    scaled_det = det.copy()
-                    scaled_det['x'] = int(det['x'] / scale_factor)
-                    scaled_det['y'] = int(det['y'] / scale_factor)
-                    scaled_det['w'] = int(det['w'] / scale_factor)
-                    scaled_det['h'] = int(det['h'] / scale_factor)
-                    scaled_det['area'] = scaled_det['w'] * scaled_det['h']
-                    
-                    # Scale keypoint
-                    kp = det.get('yolo_keypoint')
-                    if kp:
-                        scaled_det['yolo_keypoint'] = {
-                            'x': kp['x'] / scale_factor,
-                            'y': kp['y'] / scale_factor,
-                            'visibility': kp['visibility']
-                        }
-                    
-                    # Scale OBB corners if present
-                    obb = det.get('obb')
-                    if obb:
-                        scaled_det['obb'] = {
-                            'cx': obb['cx'] / scale_factor,
-                            'cy': obb['cy'] / scale_factor,
-                            'w': obb['w'] / scale_factor,
-                            'h': obb['h'] / scale_factor,
-                            'angle': obb['angle'],
-                            'corners': [(c[0] / scale_factor, c[1] / scale_factor) for c in obb['corners']]
-                        }
-                    
-                    scaled_detections.append(scaled_det)
-                    
-                self.all_detections.append({
-                    "frame_number": current_idx,
-                    "detections": scaled_detections
-                })
+                # Scale coordinates back to original resolution using Detection.scale()
+                scaled_detections = [det.scale(scale_factor) for det in frame_detections]
+                
+                # Save template tracker crops for review (using processing-resolution frame)
+                if SAVE_DETECTION_CROPS and tracked_detections:
+                    self._save_crops(frame, tracked_detections, current_idx)
+                
+                # Store using FrameDetections for consistent serialization
+                frame_dets = FrameDetections(frame_number=current_idx, detections=scaled_detections)
+                self.all_detections.append(frame_dets)
                 frames_with_gps += 1
             
             # Progress indicator
@@ -486,10 +454,17 @@ class FirstPassDetector:
             output_path: Optional custom output path
         """
         path = output_path or self.output_path
+        
+        # Convert FrameDetections objects to dicts for JSON serialization
+        detections_list = [
+            fd.to_dict() if isinstance(fd, FrameDetections) else fd 
+            for fd in self.all_detections
+        ]
+        
         with open(path, 'w') as f:
             json.dump({
                 "total_frames_with_detections": len(self.all_detections),
-                "detections": self.all_detections
+                "detections": detections_list
             }, f, indent=2)
         print(f"Saved detections to {path}")
 

@@ -14,10 +14,8 @@ import numpy as np
 from typing import List, Dict, Tuple, Optional
 
 # Line profiler decorator (no-op if not profiling)
-try:
-    profile
-except NameError:
-    def profile(func): return func
+import builtins
+profile = getattr(builtins, "profile", lambda f: f)
 
 
 class TemplateTrack:
@@ -149,19 +147,23 @@ class TemplateTracker:
         # Reset ID counter
         TemplateTrack._id_counter = 0
     
-    def create_tracks(self, frame_gray: np.ndarray, detections: List[Dict]):
+    def create_tracks(self, frame_gray: np.ndarray, detections: List):
         """
         Create new tracks from YOLO detections.
         
         Args:
             frame_gray: Grayscale frame
-            detections: List of detection dicts with x, y, w, h
+            detections: List of Detection objects or dicts with x, y, w, h
         """
         self.tracks = []
         h, w = frame_gray.shape[:2]
         
         for det in detections:
-            x, y, dw, dh = det['x'], det['y'], det['w'], det['h']
+            # Support both Detection objects and dicts
+            if hasattr(det, 'x'):
+                x, y, dw, dh = det.x, det.y, det.w, det.h
+            else:
+                x, y, dw, dh = det['x'], det['y'], det['w'], det['h']
             
             # Ensure within bounds
             x1 = max(0, x)
@@ -192,8 +194,8 @@ class TemplateTracker:
             
             if found:
                 # Optionally update template periodically
-                if len(track.trail) % 10 == 0:
-                    track.update_template(frame_gray)
+                #if len(track.trail) % 10 == 0:
+                    #track.update_template(frame_gray)
                 active_tracks.append(track)
             elif track.frames_since_update < self.max_frames_lost:
                 # Keep track but mark as uncertain
