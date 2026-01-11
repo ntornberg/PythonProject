@@ -121,11 +121,11 @@ class TemplateTrack:
     
     def get_bbox(self) -> Tuple[int, int, int, int]:
         """Return current bounding box."""
-        return (self.x, self.y, self.w, self.h)
+        return self.x, self.y, self.w, self.h
     
     def get_center(self) -> Tuple[int, int]:
         """Return center point."""
-        return (self.x + self.w // 2, self.y + self.h // 2)
+        return self.x + self.w // 2, self.y + self.h // 2
 
 
 class TemplateTracker:

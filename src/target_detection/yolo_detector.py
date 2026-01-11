@@ -102,6 +102,7 @@ def run_sliced_inference(
     verbose: bool = False
 ) -> List[Dict]:
     """Run YOLO inference by resizing frame to model input size."""
+    _ = overlap, verbose
     if model is None:
         model = load_yolo_model()
     if model is None:

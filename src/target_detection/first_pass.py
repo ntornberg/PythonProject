@@ -140,6 +140,7 @@ class FirstPassDetector:
         Returns:
             List of detection dictionaries
         """
+        _ = current_idx
         yolo_detections = run_sliced_inference(frame, model=self.yolo_model, verbose=False)
         
         # Convert YOLO OBB detections to Detection objects

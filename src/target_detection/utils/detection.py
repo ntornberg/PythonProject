@@ -7,7 +7,7 @@ import cv2
 
 def create_trackbars(window_name="Tuning"):
     """Create trackbars for tuning second-pass parameters."""
-    def nothing(x):
+    def nothing():
         pass
 
     cv2.namedWindow(window_name)

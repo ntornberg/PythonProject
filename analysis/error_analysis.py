@@ -22,6 +22,56 @@ mid_x = FRAME_W / 2
 mid_y = FRAME_H / 2
 
 
+def _pvalue_sig(p_value):
+    if p_value < 0.001:
+        return "***"
+    if p_value < 0.01:
+        return "**"
+    if p_value < 0.05:
+        return "*"
+    return ""
+
+
+def _print_model_fit(model):
+    print(
+        f"R-squared: {model.rsquared:.4f}, Adj R-squared: {model.rsquared_adj:.4f}, "
+        f"AIC: {model.aic:.2f}"
+    )
+
+
+def _print_coefficients_line(labels, values, precisions):
+    parts = []
+    for label, value, precision in zip(labels, values, precisions):
+        parts.append(f"{label}: {value:.{precision}f}")
+    print("Coefficients - " + ", ".join(parts))
+
+
+def _print_interaction_model(model, coef_labels, pvalue_items, precisions=None):
+    _print_model_fit(model)
+    print("Coefficients:")
+    if precisions is None:
+        precisions = [4] * len(coef_labels)
+    for idx, label in enumerate(coef_labels):
+        print(f"  {label}: {model.params[idx]:.{precisions[idx]}f}")
+    pvalue_str = ", ".join([f"{label}={model.pvalues[idx]:.4f}" for label, idx in pvalue_items])
+    print(f"P-values: {pvalue_str}")
+
+
+def _print_coef_pvalues(names, params, pvalues, precision=6):
+    for i, name in enumerate(names):
+        sig = _pvalue_sig(pvalues[i])
+        print(f"  {name}: {params[i]:.{precision}f} (p={pvalues[i]:.4f}) {sig}")
+
+
+def _plot_roll_interaction(ax, model, roll_range, levels, build_X, label_fmt):
+    for level in levels:
+        X_interact = build_X(level)
+        y_interact = model.predict(X_interact)
+        ax.plot(roll_range, y_interact, lw=2, label=label_fmt.format(level))
+    ax.set_xlabel('Roll (deg)')
+    ax.set_ylabel('Predicted Error (m)')
+
+
 def distance_to_closest_target(predicted_coords):
     closest_distance = float("inf")
     for target in real_targets:
@@ -215,13 +265,11 @@ print("\n--- Model 2: Roll, Altitude & Pitch ---")
 X2 = np.column_stack((roll_vals, alt_vals, pitch_vals))
 X2_const = sm.add_constant(X2)
 model2 = sm.OLS(error_vals, X2_const).fit()
-print(
-    f"R-squared: {model2.rsquared:.4f}, Adj R-squared: {model2.rsquared_adj:.4f}, "
-    f"AIC: {model2.aic:.2f}"
-)
-print(
-    f"Coefficients - Intercept: {model2.params[0]:.4f}, Roll: {model2.params[1]:.4f}, "
-    f"Altitude: {model2.params[2]:.4f}, Pitch: {model2.params[3]:.4f}"
+_print_model_fit(model2)
+_print_coefficients_line(
+    ["Intercept", "Roll", "Altitude", "Pitch"],
+    model2.params,
+    [4, 4, 4, 4],
 )
 
 # ============== MODEL 3: Roll, Altitude & Pixel Distance ==============
@@ -229,13 +277,11 @@ print("\n--- Model 3: Roll, Altitude & Pixel Distance ---")
 X3 = np.column_stack((roll_vals, alt_vals, pixel_dist_vals))
 X3_const = sm.add_constant(X3)
 model3 = sm.OLS(error_vals, X3_const).fit()
-print(
-    f"R-squared: {model3.rsquared:.4f}, Adj R-squared: {model3.rsquared_adj:.4f}, "
-    f"AIC: {model3.aic:.2f}"
-)
-print(
-    f"Coefficients - Intercept: {model3.params[0]:.4f}, Roll: {model3.params[1]:.4f}, "
-    f"Altitude: {model3.params[2]:.4f}, PixelDist: {model3.params[3]:.6f}"
+_print_model_fit(model3)
+_print_coefficients_line(
+    ["Intercept", "Roll", "Altitude", "PixelDist"],
+    model3.params,
+    [4, 4, 4, 6],
 )
 
 # ============== MODEL 4: Roll, Altitude, Pitch & Pixel Distance ==============
@@ -312,26 +358,24 @@ print("\n--- Model 6: Roll, Altitude + Roll*Altitude Interaction ---")
 X6 = np.column_stack((roll_vals, alt_vals, roll_alt_interaction))
 X6_const = sm.add_constant(X6)
 model6 = sm.OLS(error_vals, X6_const).fit()
-print(f"R-squared: {model6.rsquared:.4f}, Adj R-squared: {model6.rsquared_adj:.4f}, AIC: {model6.aic:.2f}")
-print("Coefficients:")
-print(f"  Intercept: {model6.params[0]:.4f}")
-print(f"  Roll: {model6.params[1]:.4f}")
-print(f"  Altitude: {model6.params[2]:.4f}")
-print(f"  Roll*Altitude: {model6.params[3]:.6f}")
-print(f"P-values: Roll={model6.pvalues[1]:.4f}, Alt={model6.pvalues[2]:.4f}, Roll*Alt={model6.pvalues[3]:.4f}")
+_print_interaction_model(
+    model6,
+    ["Intercept", "Roll", "Altitude", "Roll*Altitude"],
+    [("Roll", 1), ("Alt", 2), ("Roll*Alt", 3)],
+    precisions=[4, 4, 4, 6],
+)
 
 # ============== MODEL 7: Roll, Pitch + Roll*Pitch Interaction ==============
 print("\n--- Model 7: Roll, Pitch + Roll*Pitch Interaction ---")
 X7 = np.column_stack((roll_vals, pitch_vals, roll_pitch_interaction))
 X7_const = sm.add_constant(X7)
 model7 = sm.OLS(error_vals, X7_const).fit()
-print(f"R-squared: {model7.rsquared:.4f}, Adj R-squared: {model7.rsquared_adj:.4f}, AIC: {model7.aic:.2f}")
-print("Coefficients:")
-print(f"  Intercept: {model7.params[0]:.4f}")
-print(f"  Roll: {model7.params[1]:.4f}")
-print(f"  Pitch: {model7.params[2]:.4f}")
-print(f"  Roll*Pitch: {model7.params[3]:.6f}")
-print(f"P-values: Roll={model7.pvalues[1]:.4f}, Pitch={model7.pvalues[2]:.4f}, Roll*Pitch={model7.pvalues[3]:.4f}")
+_print_interaction_model(
+    model7,
+    ["Intercept", "Roll", "Pitch", "Roll*Pitch"],
+    [("Roll", 1), ("Pitch", 2), ("Roll*Pitch", 3)],
+    precisions=[4, 4, 4, 6],
+)
 
 # ============== MODEL 8: Roll, Altitude, Pitch + All 2-way Interactions ==============
 print("\n--- Model 8: Roll, Altitude, Pitch + All 2-way Interactions ---")
@@ -350,16 +394,7 @@ model8 = sm.OLS(error_vals, X8_const).fit()
 print(f"R-squared: {model8.rsquared:.4f}, Adj R-squared: {model8.rsquared_adj:.4f}, AIC: {model8.aic:.2f}")
 print("Coefficients and P-values:")
 var_names_8 = ['Intercept', 'Roll', 'Altitude', 'Pitch', 'Roll*Alt', 'Roll*Pitch', 'Alt*Pitch']
-for i, name in enumerate(var_names_8):
-    if model8.pvalues[i] < 0.001:
-        sig = "***"
-    elif model8.pvalues[i] < 0.01:
-        sig = "**"
-    elif model8.pvalues[i] < 0.05:
-        sig = "*"
-    else:
-        sig = ""
-    print(f"  {name}: {model8.params[i]:.6f} (p={model8.pvalues[i]:.4f}) {sig}")
+_print_coef_pvalues(var_names_8, model8.params, model8.pvalues, precision=6)
 
 # ============== MODEL 8 VISUALIZATION ==============
 print("\n--- Model 8 Visualization ---")
@@ -494,8 +529,12 @@ fig2, axes2 = plt.subplots(1, 3, figsize=(15, 5))
 # Roll*Altitude Interaction at different altitude levels
 ax = axes2[0]
 alt_levels = [np.percentile(alt_vals, 25), np.percentile(alt_vals, 50), np.percentile(alt_vals, 75)]
-for alt_level in alt_levels:
-    X_interact = np.column_stack((
+_plot_roll_interaction(
+    ax,
+    model8,
+    roll_range,
+    alt_levels,
+    lambda alt_level: np.column_stack((
         np.ones(100),  # constant
         roll_range,
         np.full(100, alt_level),
@@ -503,11 +542,9 @@ for alt_level in alt_levels:
         roll_range * alt_level,
         roll_range * pitch_mean,
         np.full(100, alt_level * pitch_mean)
-    ))
-    y_interact = model8.predict(X_interact)
-    ax.plot(roll_range, y_interact, lw=2, label=f'Alt={alt_level:.1f}m')
-ax.set_xlabel('Roll (deg)')
-ax.set_ylabel('Predicted Error (m)')
+    )),
+    'Alt={:.1f}m',
+)
 ax.set_title('Roll Effect at Different Altitudes')
 ax.legend()
 ax.grid(True, alpha=0.3)
@@ -515,8 +552,12 @@ ax.grid(True, alpha=0.3)
 # Roll*Pitch Interaction at different pitch levels
 ax = axes2[1]
 pitch_levels = [np.percentile(pitch_vals, 25), np.percentile(pitch_vals, 50), np.percentile(pitch_vals, 75)]
-for pitch_level in pitch_levels:
-    X_interact = np.column_stack((
+_plot_roll_interaction(
+    ax,
+    model8,
+    roll_range,
+    pitch_levels,
+    lambda pitch_level: np.column_stack((
         np.ones(100),  # constant
         roll_range,
         np.full(100, alt_mean),
@@ -524,11 +565,9 @@ for pitch_level in pitch_levels:
         roll_range * alt_mean,
         roll_range * pitch_level,
         np.full(100, alt_mean * pitch_level)
-    ))
-    y_interact = model8.predict(X_interact)
-    ax.plot(roll_range, y_interact, lw=2, label=f'Pitch={pitch_level:.1f}°')
-ax.set_xlabel('Roll (deg)')
-ax.set_ylabel('Predicted Error (m)')
+    )),
+    'Pitch={:.1f}°',
+)
 ax.set_title('Roll Effect at Different Pitch Angles')
 ax.legend()
 ax.grid(True, alpha=0.3)
@@ -575,16 +614,7 @@ model9 = sm.OLS(error_vals, X9_const).fit()
 print(f"R-squared: {model9.rsquared:.4f}, Adj R-squared: {model9.rsquared_adj:.4f}, AIC: {model9.aic:.2f}")
 print("Coefficients and P-values:")
 var_names_9 = ['Intercept', 'Roll', 'Altitude', 'PixelDist', 'Roll*Alt', 'Roll*PixelDist', 'Alt*PixelDist']
-for i, name in enumerate(var_names_9):
-    if model9.pvalues[i] < 0.001:
-        sig = "***"
-    elif model9.pvalues[i] < 0.01:
-        sig = "**"
-    elif model9.pvalues[i] < 0.05:
-        sig = "*"
-    else:
-        sig = ""
-    print(f"  {name}: {model9.params[i]:.6f} (p={model9.pvalues[i]:.4f}) {sig}")
+_print_coef_pvalues(var_names_9, model9.params, model9.pvalues, precision=6)
 
 # ============== INTERACTION MODELS COMPARISON ==============
 print("\n" + "="*60)
@@ -681,16 +711,7 @@ print(f"Condition Number: {model9_scaled.condition_number:.2f}")
 print("\nCompare to unscaled Model 9 condition number: {:.2f}".format(model9.condition_number))
 print("\nCoefficients (Standardized):")
 var_names_scaled = ['Intercept', 'Roll(s)', 'Alt(s)', 'PixDist(s)', 'Roll*Alt(s)', 'Roll*PixDist(s)', 'Alt*PixDist(s)']
-for i, name in enumerate(var_names_scaled):
-    if model9_scaled.pvalues[i] < 0.001:
-        sig = "***"
-    elif model9_scaled.pvalues[i] < 0.01:
-        sig = "**"
-    elif model9_scaled.pvalues[i] < 0.05:
-        sig = "*"
-    else:
-        sig = ""
-    print(f"  {name}: {model9_scaled.params[i]:.4f} (p={model9_scaled.pvalues[i]:.4f}) {sig}")
+_print_coef_pvalues(var_names_scaled, model9_scaled.params, model9_scaled.pvalues, precision=4)
 
 print(model9_scaled.summary())
 
@@ -932,7 +953,7 @@ for vec_idx in vectors:
     # Pixel distance from center
     dist_from_center_x = pixel_x - mid_x
     dist_from_center_y = pixel_y - mid_y
-    pixel_dist_from_center = ((dist_from_center_x)**2 + (dist_from_center_y)**2)**0.5
+    pixel_dist_from_center = (dist_from_center_x ** 2 + dist_from_center_y ** 2) ** 0.5
 
     # Absolute values used in models
     abs_bank_angle = abs(bank_angle)

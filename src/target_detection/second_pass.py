@@ -56,6 +56,22 @@ def identify_corners(pts):
     }
 
 
+def _build_otsu_display(otsu_thresh, contours, hull, threshold_value):
+    otsu_display = cv2.cvtColor(otsu_thresh, cv2.COLOR_GRAY2BGR)
+    cv2.putText(
+        otsu_display,
+        f"Otsu Threshold: {int(threshold_value)}",
+        (10, 30),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.7,
+        (0, 255, 255),
+        2,
+    )
+    cv2.drawContours(otsu_display, contours, -1, (0, 255, 0), 2)
+    cv2.drawContours(otsu_display, [hull], 0, (255, 255, 0), 1)
+    return otsu_display
+
+
 def run_second_pass(video_path=None, detections_path=None, output_path=None,
                     telemetry_path=None, first_pass_detections=None):
     """Second pass - process detected areas at full resolution.
@@ -102,10 +118,6 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
     if PREVIEW_MODE:
         print("Controls: any key = next, 'q' = quit, 's' = save, 'v' = toggle viz")
 
-    # Get video info
-    video_info = get_video_info(video_path)
-    width, height = video_info['width'], video_info['height']
-
     refined_detections = []
 
     # Filter to GPS frames and apply frame skip
@@ -150,7 +162,7 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
     if PREVIEW_MODE:
         create_trackbars('Tuning')
 
-        def nothing(x): pass
+        def nothing(_): pass
 
         cv2.createTrackbar('Padding', 'Tuning', DEFAULT_PADDING, 200, nothing)
         cv2.createTrackbar('MinLineLen', 'Tuning', 20, 200, nothing)
@@ -368,20 +380,21 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
                 if len(approx) == 4:
                     break
             
-            if len(approx) != 4:
-                print(f"\n  [ROI {i}] Found {len(approx)} vertices (need 4), perimeter={perimeter:.1f}")
-                # Still show visualization even if not 4 vertices
-                if PREVIEW_MODE:
-                    otsu_display = cv2.cvtColor(otsu_thresh, cv2.COLOR_GRAY2BGR)
-                    cv2.putText(otsu_display, f"Otsu Threshold: {int(threshold_value)}", (10, 30),
-                               cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
-                    cv2.drawContours(otsu_display, contours, -1, (0, 255, 0), 2)
-                    cv2.drawContours(otsu_display, [hull], 0, (255, 255, 0), 1)
-                    cv2.putText(otsu_display, f"Found {len(approx)} vertices (need 4)", (10, 60),
-                               cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
-                    scale = 2
-                    otsu_scaled = cv2.resize(otsu_display, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
-                    show_image(f'ROI {i} Otsu Threshold', otsu_scaled)
+                if len(approx) != 4:
+                    print(f"\n  [ROI {i}] Found {len(approx)} vertices (need 4), perimeter={perimeter:.1f}")
+                    # Still show visualization even if not 4 vertices
+                    if PREVIEW_MODE:
+                        otsu_display = _build_otsu_display(
+                            otsu_thresh,
+                            contours,
+                            hull,
+                            threshold_value,
+                        )
+                        cv2.putText(otsu_display, f"Found {len(approx)} vertices (need 4)", (10, 60),
+                                   cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
+                        scale = 2
+                        otsu_scaled = cv2.resize(otsu_display, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
+                        show_image(f'ROI {i} Otsu Threshold', otsu_scaled)
                 continue
             
             # We have 4 vertices - process them
@@ -402,11 +415,12 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
             
             # Visualization (only in preview mode)
             if PREVIEW_MODE:
-                otsu_display = cv2.cvtColor(otsu_thresh, cv2.COLOR_GRAY2BGR)
-                cv2.putText(otsu_display, f"Otsu Threshold: {int(threshold_value)}", (10, 30),
-                           cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
-                cv2.drawContours(otsu_display, contours, -1, (0, 255, 0), 2)
-                cv2.drawContours(otsu_display, [hull], 0, (255, 255, 0), 1)
+                otsu_display = _build_otsu_display(
+                    otsu_thresh,
+                    contours,
+                    hull,
+                    threshold_value,
+                )
                 
                 box = box_roi_local.astype(int)
                 cv2.drawContours(otsu_display, [box], 0, (0, 0, 255), 2)
@@ -629,6 +643,7 @@ def run_second_pass(video_path=None, detections_path=None, output_path=None,
 def _show_second_pass_visualization(frame, roi_data_list, refined_detections,
                                     frame_number, frame_idx, total_frames, num_detections):
     """Show visualization for second pass - traditional CV detections."""
+    _ = frame_idx, total_frames, num_detections
     # Start with clean frame
     display = frame.copy()
     

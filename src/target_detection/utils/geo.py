@@ -237,27 +237,10 @@ def get_vector_for_belly_mount(pixel_x, pixel_y, drone_heading):
     ])
     
     # --- 3. Mount Transform: Camera frame to Body frame ---
-    # 180° rotation around Z axis:
-    # - Camera +X (right in image) → Body -X (tail)
-    # - Camera +Y (down in image) → Body -Y (left wing)
-    # - Camera +Z (out of lens) → Body +Z (down)
-    body_vec = np.array([
-        -cam_vec[0],
-        -cam_vec[1],
-        cam_vec[2]
-    ])
+    body_vec = _camera_to_body(cam_vec)
     
     # --- 4. Heading Transform: Body frame to NED World frame ---
-    # Rotate around Z by heading angle (0=North, 90=East)
-    heading_rad = np.radians(drone_heading)
-    cos_h = np.cos(heading_rad)
-    sin_h = np.sin(heading_rad)
-    
-    world_vec = np.array([
-        cos_h * body_vec[0] - sin_h * body_vec[1],  # North
-        sin_h * body_vec[0] + cos_h * body_vec[1],  # East
-        body_vec[2]                                   # Down
-    ])
+    world_vec = _body_to_world(body_vec, drone_heading)
     
     return world_vec
 
@@ -292,33 +275,41 @@ def get_pnp_world_vector(tvec, drone_heading):
         cam_vec = np.array([0, 0, 1])
     
     # --- Mount Transform: Camera frame to Body frame ---
-    # Same 180° rotation around Z axis as get_vector_for_belly_mount:
-    # - Camera +X (right in image) → Body -X (tail)
-    # - Camera +Y (down in image) → Body -Y (left wing)
-    # - Camera +Z (out of lens) → Body +Z (down)
-    body_vec = np.array([
-        -cam_vec[0],
-        -cam_vec[1],
-        cam_vec[2]
-    ])
+    body_vec = _camera_to_body(cam_vec)
     
     # --- Heading Transform: Body frame to NED World frame ---
-    # Rotate around Z by heading angle (0=North, 90=East)
-    heading_rad = np.radians(drone_heading)
-    cos_h = np.cos(heading_rad)
-    sin_h = np.sin(heading_rad)
-    
-    world_vec = np.array([
-        cos_h * body_vec[0] - sin_h * body_vec[1],  # North
-        sin_h * body_vec[0] + cos_h * body_vec[1],  # East
-        body_vec[2]                                   # Down
-    ])
+    world_vec = _body_to_world(body_vec, drone_heading)
     
     return {
         'world_vector': world_vec,
         'distance': distance,
         'body_vector': body_vec
     }
+
+
+def _camera_to_body(cam_vec):
+    # 180° rotation around Z axis:
+    # - Camera +X (right in image) -> Body -X (tail)
+    # - Camera +Y (down in image) -> Body -Y (left wing)
+    # - Camera +Z (out of lens) -> Body +Z (down)
+    return np.array([
+        -cam_vec[0],
+        -cam_vec[1],
+        cam_vec[2]
+    ])
+
+
+def _body_to_world(body_vec, drone_heading):
+    # Rotate around Z by heading angle (0=North, 90=East)
+    heading_rad = np.radians(drone_heading)
+    cos_h = np.cos(heading_rad)
+    sin_h = np.sin(heading_rad)
+    
+    return np.array([
+        cos_h * body_vec[0] - sin_h * body_vec[1],  # North
+        sin_h * body_vec[0] + cos_h * body_vec[1],  # East
+        body_vec[2]                                   # Down
+    ])
 
 
 def test_vector_directions():
@@ -357,14 +348,14 @@ def test_vector_directions():
     v = get_vector_for_belly_mount(cx + offset, cy, 0)
     print(f"Right of center ({cx + offset}, {cy}): X={v[0]:.3f}, Y={v[1]:.3f}, Z={v[2]:.3f}")
     print("  -> Expected: X negative (South/tail), Z positive (down)")
-    print(f"  -> {'PASS' if v[0] < 0 and v[2] > 0 else 'FAIL'}")
+    print(f"  -> {'PASS' if v[0] < 0 < v[2] else 'FAIL'}")
     print()
 
     # Test 3: Bottom of image → LEFT WING → West when heading North → -Y
     v = get_vector_for_belly_mount(cx, cy + offset, 0)
     print(f"Bottom of image ({cx}, {cy + offset}): X={v[0]:.3f}, Y={v[1]:.3f}, Z={v[2]:.3f}")
     print("  -> Expected: Y negative (West/left wing), Z positive (down)")
-    print(f"  -> {'PASS' if v[1] < 0 and v[2] > 0 else 'FAIL'}")
+    print(f"  -> {'PASS' if v[1] < 0 < v[2] else 'FAIL'}")
     print()
 
     # Test 4: Left of image → NOSE → North → +X
@@ -386,7 +377,7 @@ def test_vector_directions():
     print(f"Right of center, heading EAST (90°): X={v[0]:.3f}, Y={v[1]:.3f}, Z={v[2]:.3f}")
     print("  -> Tail points West when heading East, so Y should be negative")
     print("  -> Expected: Y negative (West), Z positive (down)")
-    print(f"  -> {'PASS' if v[1] < 0 and v[2] > 0 else 'FAIL'}")
+    print(f"  -> {'PASS' if v[1] < 0 < v[2] else 'FAIL'}")
     print()
 
     print("=" * 50)
@@ -496,10 +487,10 @@ def undistort_pts():
             x, y = detection['center_x'], detection['center_y']
             target_area = detection['area']
             target_vertices = detection['vertices']
-            target_circularity = detection['circularity']
-            target_aspect_ratio = detection['aspect_ratio']
-            target_extent = detection['extent']
-            target_solidity = detection['solidity']
+            target_circularity = detection.get('circularity')
+            target_aspect_ratio = detection.get('aspect_ratio')
+            target_extent = detection.get('extent')
+            target_solidity = detection.get('solidity')
 
             print(frame_number)
             # Pass pixel coordinates directly

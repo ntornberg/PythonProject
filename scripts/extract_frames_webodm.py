@@ -31,6 +31,15 @@ def _get_config_paths():
     return VIDEO_PATH, TELEMETRY_PATH
 
 
+def _get_output_settings(telemetry_path):
+    telemetry_path = str(telemetry_path)
+    output_dir = Path(__file__).parent.parent / "output" / "webodm_frames"
+    alt_offset = 11.0  # meters to subtract from normalized altitude
+    min_adjusted_alt = 20.0  # minimum adjusted altitude to keep
+    max_bank_angle = 20.0  # degrees
+    return telemetry_path, output_dir, alt_offset, min_adjusted_alt, max_bank_angle
+
+
 # batch_extract_frames imported lazily in extract_and_save_frames() to avoid av dependency for inject-only mode
 
 # Try to import piexif for EXIF metadata
@@ -55,6 +64,7 @@ def compute_bank_angle(grav_x: float, grav_y: float, grav_z: float) -> float:
     Returns:
         Bank angle in degrees (-180 to 180)
     """
+    _ = grav_x
     # Bank angle from gravity: atan2(grav_y, grav_z)
     # When level: grav_y ≈ 0, grav_z ≈ 1 → bank ≈ 0
     bank_rad = math.atan2(grav_y, grav_z)
@@ -327,13 +337,9 @@ def main():
     
     # Configuration
     video_path, telemetry_path = _get_config_paths()
-    telemetry_path = str(telemetry_path)
-    output_dir = Path(__file__).parent.parent / "output" / "webodm_frames"
-    
-    # Parameters (can be made into command line args later)
-    ALT_OFFSET = 11.0  # meters to subtract from normalized altitude
-    MIN_ADJUSTED_ALT = 20.0  # minimum adjusted altitude to keep
-    MAX_BANK_ANGLE = 20.0  # degrees
+    telemetry_path, output_dir, ALT_OFFSET, MIN_ADJUSTED_ALT, MAX_BANK_ANGLE = _get_output_settings(
+        telemetry_path
+    )
     
     print(f"\nVideo: {video_path}")
     print(f"Telemetry: {telemetry_path}")
@@ -388,13 +394,9 @@ def inject_only():
     print("=" * 60)
     
     _, telemetry_path = _get_config_paths()
-    telemetry_path = str(telemetry_path)
-    output_dir = Path(__file__).parent.parent / "output" / "webodm_frames"
-    
-    # Parameters (same as extraction)
-    ALT_OFFSET = 11.0
-    MIN_ADJUSTED_ALT = 20.0
-    MAX_BANK_ANGLE = 20.0
+    telemetry_path, output_dir, ALT_OFFSET, MIN_ADJUSTED_ALT, MAX_BANK_ANGLE = _get_output_settings(
+        telemetry_path
+    )
     
     print(f"\nTelemetry: {telemetry_path}")
     print(f"Images dir: {output_dir}")

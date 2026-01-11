@@ -70,7 +70,7 @@ class OrientedBoundingBox:
     
     def get_center(self) -> Tuple[float, float]:
         """Return center point."""
-        return (self.cx, self.cy)
+        return self.cx, self.cy
     
     def scale(self, factor: float) -> "OrientedBoundingBox":
         """Return a new OBB scaled by the given factor."""
@@ -126,17 +126,17 @@ class Detection:
     @property
     def center(self) -> Tuple[float, float]:
         """Return center point of the bounding box."""
-        return (self.x + self.w / 2, self.y + self.h / 2)
+        return self.x + self.w / 2, self.y + self.h / 2
     
     @property
     def bbox(self) -> Tuple[int, int, int, int]:
         """Return (x, y, w, h) tuple."""
-        return (self.x, self.y, self.w, self.h)
+        return self.x, self.y, self.w, self.h
     
     @property
     def xyxy(self) -> Tuple[int, int, int, int]:
         """Return (x1, y1, x2, y2) format."""
-        return (self.x, self.y, self.x + self.w, self.y + self.h)
+        return self.x, self.y, self.x + self.w, self.y + self.h
     
     def to_dict(self) -> dict:
         """Convert to dictionary for JSON serialization."""

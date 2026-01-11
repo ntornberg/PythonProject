@@ -1,25 +1,13 @@
 import json
+import sys
+from pathlib import Path
 
 import numpy as np
 
-# Image params
-FRAME_W = 5312
-FRAME_H = 2988
-Z_FOV_DEG = 123.6
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.append(str(ROOT / "src"))
 
-
-def get_angle_from_pixel(u, v):
-    cx, cy = FRAME_W / 2.0, FRAME_H / 2.0
-    dx = u - cx
-    dy = v - cy
-    r_pixel = np.sqrt(dx ** 2 + dy ** 2)
-    diag_pixels = np.sqrt(FRAME_W ** 2 + FRAME_H ** 2)
-    radius_norm = r_pixel / (diag_pixels / 2.0)
-    total_angle_deg = radius_norm * (Z_FOV_DEG / 2.0)
-    phi = np.arctan2(dy, dx)
-    pan_angle = np.degrees(np.arctan(np.cos(phi) * np.tan(np.radians(total_angle_deg))))
-    tilt_angle = np.degrees(np.arctan(np.sin(phi) * np.tan(np.radians(total_angle_deg))))
-    return pan_angle, tilt_angle
+from target_detection.utils.geo import FRAME_H, FRAME_W, Z_FOV_DEG, get_angle_from_pixel
 
 # Load target GPS locations
 targets = {
@@ -29,6 +17,23 @@ targets = {
     "T4": (35.76801667, -78.66284167),
     "T5": (35.76795833, -78.66280278),
 }
+
+
+def world_bearing_from_body(body_vec, heading):
+    heading_rad = np.radians(heading)
+    cos_h = np.cos(heading_rad)
+    sin_h = np.sin(heading_rad)
+
+    world_x = cos_h * body_vec[0] - sin_h * body_vec[1]
+    world_y = sin_h * body_vec[0] + cos_h * body_vec[1]
+    world_z = body_vec[2]
+
+    world_bearing = np.degrees(np.arctan2(world_y, world_x)) % 360
+    relative = (world_bearing - heading) % 360
+    if relative > 180:
+        relative -= 360
+
+    return (world_x, world_y, world_z), world_bearing, relative
 
 # Load first detection
 det = json.load(open("refined_detections.json"))["detections"][0]
@@ -156,14 +161,10 @@ body_z_alt = cam_z   # Out of lens -> down -> body +Z
 
 print(f"Alt Body vector: X={body_x_alt:.4f}, Y={body_y_alt:.4f}, Z={body_z_alt:.4f}")
 
-world_x_alt = cos_h * body_x_alt - sin_h * body_y_alt
-world_y_alt = sin_h * body_x_alt + cos_h * body_y_alt
-world_z_alt = body_z_alt
-
-world_bearing_alt = np.degrees(np.arctan2(world_y_alt, world_x_alt)) % 360
-relative_alt = (world_bearing_alt - heading) % 360
-if relative_alt > 180:
-    relative_alt -= 360
+(world_x_alt, world_y_alt, world_z_alt), world_bearing_alt, relative_alt = world_bearing_from_body(
+    np.array([body_x_alt, body_y_alt, body_z_alt]),
+    heading,
+)
 
 print(f"Alt World vector: X={world_x_alt:.4f}, Y={world_y_alt:.4f}, Z={world_z_alt:.4f}")
 print(f"Alt World bearing: {world_bearing_alt:.1f} degrees")
@@ -181,14 +182,10 @@ body_z_flip = cam_z   # Out of lens -> down -> body +Z
 
 print(f"Flip Body vector: X={body_x_flip:.4f}, Y={body_y_flip:.4f}, Z={body_z_flip:.4f}")
 
-world_x_flip = cos_h * body_x_flip - sin_h * body_y_flip
-world_y_flip = sin_h * body_x_flip + cos_h * body_y_flip
-world_z_flip = body_z_flip
-
-world_bearing_flip = np.degrees(np.arctan2(world_y_flip, world_x_flip)) % 360
-relative_flip = (world_bearing_flip - heading) % 360
-if relative_flip > 180:
-    relative_flip -= 360
+(world_x_flip, world_y_flip, world_z_flip), world_bearing_flip, relative_flip = world_bearing_from_body(
+    np.array([body_x_flip, body_y_flip, body_z_flip]),
+    heading,
+)
 
 print(f"Flip World vector: X={world_x_flip:.4f}, Y={world_y_flip:.4f}, Z={world_z_flip:.4f}")
 print(f"Flip World bearing: {world_bearing_flip:.1f} degrees")
@@ -202,14 +199,12 @@ print("\n--- Testing FLIPPED TILT (top of image = +tilt) ---")
 cam_y_negtilt = -np.sin(tilt_rad)  # Invert tilt
 body_x_negtilt = -cam_x
 body_y_negtilt = -cam_y_negtilt
+body_z_negtilt = cam_z
 
-world_x_negtilt = cos_h * body_x_negtilt - sin_h * body_y_negtilt
-world_y_negtilt = sin_h * body_x_negtilt + cos_h * body_y_negtilt
-
-world_bearing_negtilt = np.degrees(np.arctan2(world_y_negtilt, world_x_negtilt)) % 360
-relative_negtilt = (world_bearing_negtilt - heading) % 360
-if relative_negtilt > 180:
-    relative_negtilt -= 360
+_, world_bearing_negtilt, relative_negtilt = world_bearing_from_body(
+    np.array([body_x_negtilt, body_y_negtilt, body_z_negtilt]),
+    heading,
+)
 
 print(f"NegTilt World bearing: {world_bearing_negtilt:.1f} degrees")
 print(f"NegTilt Relative to heading: {relative_negtilt:.1f} degrees")
@@ -218,14 +213,12 @@ print(f"NegTilt Relative to heading: {relative_negtilt:.1f} degrees")
 print("\n--- Testing BOTH flipped (right->nose, top->left wing) ---")
 body_x_both = cam_x    # Right -> nose
 body_y_both = cam_y_negtilt  # With tilt negated
+body_z_both = cam_z
 
-world_x_both = cos_h * body_x_both - sin_h * body_y_both
-world_y_both = sin_h * body_x_both + cos_h * body_y_both
-
-world_bearing_both = np.degrees(np.arctan2(world_y_both, world_x_both)) % 360
-relative_both = (world_bearing_both - heading) % 360
-if relative_both > 180:
-    relative_both -= 360
+_, world_bearing_both, relative_both = world_bearing_from_body(
+    np.array([body_x_both, body_y_both, body_z_both]),
+    heading,
+)
 
 print(f"Both World bearing: {world_bearing_both:.1f} degrees")
 print(f"Both Relative to heading: {relative_both:.1f} degrees")
